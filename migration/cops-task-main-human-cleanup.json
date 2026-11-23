@@ -1,0 +1,70 @@
+{
+  "date": "2026-11-23",
+  "branches": {
+    "main": {
+      "before": "07a0ded238bb0e8d4a99fd69818b6419957c90ba",
+      "after": "70e73af58822e3786d88aaadba659f3833b74682",
+      "base": "47b955feb5fbf51ffe9755896743006b259cd1d6",
+      "bundle": "main-cleanup.bundle",
+      "bundle_sha256": "6a640efa1fce8547065faa9ceb338051c121e732993902ced61cbf5d766f8ee3",
+      "helper_sha256_lf": {
+        "clip.m": "3e7a3fe8ff865af28f89c4fa331bc2d8084d945b8972cc9290f37b31d5a64701",
+        "computeStepIndices.m": "c6e8dd75bc6f72d4bff3c46ce9dd2c746af42a59a9d774da5740dfaeea655c66",
+        "gazeHeat.m": "6c18702e66c0c0b63e3df69f229c2b65bdf0102611309219ddd8976e4afc7de1",
+        "getfieldOrNaN.m": "bf4375192b565313693ea76fbb60899375913a08c3acf25ee9afdb98fa7fef9e",
+        "getGaussianCenterPx.m": "a826d19e3b754d0036711f0fa98dcdc20b600e59f1e3620d7b4882421b80890a",
+        "inferFs.m": "42471cdbbb97b6810fbd532bea3bcdf9a0052ae08c4c6f583c04f9e6707a45f3",
+        "mapTargetsByStep.m": "d3154736dc6e49ddf8463bbf321797a5e404b78ab0ad7cb3aeb12cd9f4bcbde4",
+        "px2deg.m": "a35d71ba6273bf9b9a9113d40bd3d495ce7b2fff0faeae44a3bcf6918c1f7179",
+        "reconstructEyePx.m": "318580678145a5c0d0b2b1c737308b807e7f6d47313e912943e827d034124420",
+        "safeDeltaField.m": "d87d4670c2450690f5dfd2db816bd5d694d410ee403e9b233a1f9ca6a8f4a8f2"
+      }
+    },
+    "human": {
+      "before": "f81a76147a957631af4afcef75042278825e6b73",
+      "after": "e5626077b0c0e5583ba31fbd9d399934fa1b5d86",
+      "base": "f81a76147a957631af4afcef75042278825e6b73",
+      "bundle": "human-cleanup.bundle",
+      "bundle_sha256": "f0e43b82d77e2e7af1f192b18f68334f85b0c1432cdb205adb386385cf2cc728",
+      "helper_sha256_lf": {
+        "clip.m": "3e7a3fe8ff865af28f89c4fa331bc2d8084d945b8972cc9290f37b31d5a64701",
+        "computeStepIndices.m": "c6e8dd75bc6f72d4bff3c46ce9dd2c746af42a59a9d774da5740dfaeea655c66",
+        "gazeHeat.m": "6c18702e66c0c0b63e3df69f229c2b65bdf0102611309219ddd8976e4afc7de1",
+        "getfieldOrNaN.m": "bf4375192b565313693ea76fbb60899375913a08c3acf25ee9afdb98fa7fef9e",
+        "getGaussianCenterPx.m": "a826d19e3b754d0036711f0fa98dcdc20b600e59f1e3620d7b4882421b80890a",
+        "inferFs.m": "42471cdbbb97b6810fbd532bea3bcdf9a0052ae08c4c6f583c04f9e6707a45f3",
+        "mapTargetsByStep.m": "d3154736dc6e49ddf8463bbf321797a5e404b78ab0ad7cb3aeb12cd9f4bcbde4",
+        "px2deg.m": "a35d71ba6273bf9b9a9113d40bd3d495ce7b2fff0faeae44a3bcf6918c1f7179",
+        "reconstructEyePx.m": "69f12f4c1cd7a4dd9f949e2b7af5a1b82338b5d71cd95d43d37745a2e5079ffc",
+        "safeDeltaField.m": "d87d4670c2450690f5dfd2db816bd5d694d410ee403e9b233a1f9ca6a8f4a8f2"
+      }
+    }
+  },
+  "tests": {
+    "main": {
+      "passed": 57,
+      "suites": 7
+    },
+    "human": {
+      "passed": 122,
+      "suites": 11
+    },
+    "hardware": "mocked",
+    "matlab": "R2023a",
+    "notes": [
+      "The human TrialStart fixture also uses installed Psychtoolbox PsychRects/PsychOneliners pure helper paths.",
+      "Missing public clip runtime dependency resolved with exact existing vendored matlabPyrTools implementation and license."
+    ]
+  },
+  "clip_provenance": {
+    "source": "human/+copsstim/private/clip.m",
+    "source_commit": "f81a76147a957631af4afcef75042278825e6b73",
+    "sha256": "3e7a3fe8ff865af28f89c4fa331bc2d8084d945b8972cc9290f37b31d5a64701",
+    "license": "MIT, LabForComputationalVision",
+    "exposed_file": "helpers/clip.m",
+    "purpose": "Existing live makeStimulusCoPsx dependency"
+  },
+  "temporary_branch": "codex/separate-analysis",
+  "action": "Advance local main/human separately, remove temporary branch, preserve all removed sources in analysis archive.",
+  "pushed": false
+}

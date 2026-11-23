@@ -1,0 +1,22 @@
+{
+  "schema": "cops-task-main-static-check-v1",
+  "source_commit": "47b955feb5fbf51ffe9755896743006b259cd1d6",
+  "active_matlab_files_scanned": 120,
+  "removed_file_count": 10,
+  "remaining_references_to_removed_functions": [],
+  "nine_helper_sha256_unchanged": {
+    "helpers/gazeHeat.m": "6c18702e66c0c0b63e3df69f229c2b65bdf0102611309219ddd8976e4afc7de1",
+    "helpers/getGaussianCenterPx.m": "a826d19e3b754d0036711f0fa98dcdc20b600e59f1e3620d7b4882421b80890a",
+    "helpers/mapTargetsByStep.m": "d3154736dc6e49ddf8463bbf321797a5e404b78ab0ad7cb3aeb12cd9f4bcbde4",
+    "helpers/px2deg.m": "a35d71ba6273bf9b9a9113d40bd3d495ce7b2fff0faeae44a3bcf6918c1f7179",
+    "helpers/reconstructEyePx.m": "318580678145a5c0d0b2b1c737308b807e7f6d47313e912943e827d034124420",
+    "helpers/computeStepIndices.m": "c6e8dd75bc6f72d4bff3c46ce9dd2c746af42a59a9d774da5740dfaeea655c66",
+    "helpers/getfieldOrNaN.m": "bf4375192b565313693ea76fbb60899375913a08c3acf25ee9afdb98fa7fef9e",
+    "helpers/inferFs.m": "42471cdbbb97b6810fbd532bea3bcdf9a0052ae08c4c6f583c04f9e6707a45f3",
+    "helpers/safeDeltaField.m": "d87d4670c2450690f5dfd2db816bd5d694d410ee403e9b233a1f9ca6a8f4a8f2"
+  },
+  "tests_unchanged": true,
+  "live_calibration_plot_retained": true,
+  "archive_sha256_verified": true,
+  "runtime_tests": "Parent runs staged branch MATLAB suites separately."
+}

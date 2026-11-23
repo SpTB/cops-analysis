@@ -1,0 +1,68 @@
+{
+  "schema": "cops-task-offline-root-archive-v1",
+  "date": "2026-11-23",
+  "source_branch": "main",
+  "source_commit": "47b955feb5fbf51ffe9755896743006b259cd1d6",
+  "files": [
+    {
+      "source": "checkSynch.m",
+      "archive": "local/legacy-cops-task-main-offline-root/checkSynch.m",
+      "bytes": 11625,
+      "sha256": "a68d53b76d870c71859506d0d5f9c63d8f9ab21423d64737d96df685f8f2e14c"
+    },
+    {
+      "source": "extractVideoSyncFromTrial.asv",
+      "archive": "local/legacy-cops-task-main-offline-root/extractVideoSyncFromTrial.asv",
+      "bytes": 3305,
+      "sha256": "64891114983bfe9f8a82236fb84a5867a11dfa7834a8e18b498d7b199520db17"
+    },
+    {
+      "source": "extractVideoSyncFromTrial.m",
+      "archive": "local/legacy-cops-task-main-offline-root/extractVideoSyncFromTrial.m",
+      "bytes": 3305,
+      "sha256": "64891114983bfe9f8a82236fb84a5867a11dfa7834a8e18b498d7b199520db17"
+    },
+    {
+      "source": "plot2D_gauss_grid.m",
+      "archive": "local/legacy-cops-task-main-offline-root/plot2D_gauss_grid.m",
+      "bytes": 301,
+      "sha256": "e70000916d0a8c31dbe6fc1936adb49290098eba332cbb5961d1be8832767d18"
+    },
+    {
+      "source": "plotCalib.m",
+      "archive": "local/legacy-cops-task-main-offline-root/plotCalib.m",
+      "bytes": 3092,
+      "sha256": "c437ef3d9fc9d5ac4285345dde44a4e5d18db5e9dae3745b3335a4fca3e04674"
+    },
+    {
+      "source": "PlotEyeCalibData.m",
+      "archive": "local/legacy-cops-task-main-offline-root/PlotEyeCalibData.m",
+      "bytes": 4557,
+      "sha256": "f43d504d7ab9c0d228f4eb6c4e3dc5196b98a8225a60a66d4725c0cddaeaf88c"
+    },
+    {
+      "source": "plotTex.m",
+      "archive": "local/legacy-cops-task-main-offline-root/plotTex.m",
+      "bytes": 13427,
+      "sha256": "05ba19339370fde96bff39de35c17b5b66385c91866244df5404d43ac04c3213"
+    },
+    {
+      "source": "simTargetAcorrEx.m",
+      "archive": "local/legacy-cops-task-main-offline-root/simTargetAcorrEx.m",
+      "bytes": 9632,
+      "sha256": "ceda9ef0221cf748dc89facfed7d051338aa890038bbd71e8dcca6904786e49c"
+    },
+    {
+      "source": "stimTimingTable.m",
+      "archive": "local/legacy-cops-task-main-offline-root/stimTimingTable.m",
+      "bytes": 3195,
+      "sha256": "acc83e72bfa2b9598d6875a3a8ee100393d1e341efdc7db77d7789510f6070b5"
+    },
+    {
+      "source": "subsetEx.m",
+      "archive": "local/legacy-cops-task-main-offline-root/subsetEx.m",
+      "bytes": 4455,
+      "sha256": "29eb5cc6862ec3973a8160e12addedfc006d5872ffea9afd42f504d7e302275b"
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+Human branch analysis preservation
+
+The local/legacy-cops-task-human-* folders are exact archived sources and outputs; the JSON manifest records SHA256 for each file.
+
+The human branch reconstructEyePx variant preserves per-trial eye calibration, native Eyelink pixel corrections, and tracker timestamp gaps even when useEyeTime=false. The task keeps that exact implementation in helpers/. The standalone analysis active helper currently retains its analog implementation; analysis of native human recordings requires deliberate scientific integration of the preserved human variant. No preprocessing, scientific equations, fitted settings, or seeds were changed during this cleanup.
