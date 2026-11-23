@@ -1,0 +1,955 @@
+{
+  "schema": "cops-task-analysis-archive-v1",
+  "date": "2026-11-23",
+  "source_repository": "C:\\Users\\zajkowskiwk\\Documents\\cops-task",
+  "source_commit": "07a0ded238bb0e8d4a99fd69818b6419957c90ba",
+  "purpose": "Exact unchanged task-side analysis snapshot before removing duplicate analysis from cops-task. The standalone analysis snapshot includes newer and portable variants; this local archive preserves original task variants and editor backups.",
+  "archive_root": "local/legacy-cops-task-analysis",
+  "verified_file_count": 152,
+  "files": [
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\applyPupilCorrectionsBySession.m",
+      "archive": "local/legacy-cops-task-analysis/applyPupilCorrectionsBySession.m",
+      "bytes": 7432,
+      "sha256": "d707d0698881a57de9c51eba25aacbdd1d3967b7529722da4cd9f1777212b36a"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\applyPupilPositionBias.m",
+      "archive": "local/legacy-cops-task-analysis/applyPupilPositionBias.m",
+      "bytes": 3183,
+      "sha256": "121c73a040c4b0622136e70c2ef4ae3920dd874d195694823bfcd170ebd3e6bf"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\applyPupilSaccadeCorrection.m",
+      "archive": "local/legacy-cops-task-analysis/applyPupilSaccadeCorrection.m",
+      "bytes": 3120,
+      "sha256": "cc2ed64693e41a82cdc9a2daf6123fae1bfa7d03faa087d1cb29a4ce1697ae75"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\assignHmmTrackingStateCoPs.m",
+      "archive": "local/legacy-cops-task-analysis/assignHmmTrackingStateCoPs.m",
+      "bytes": 2285,
+      "sha256": "93c82a3077730aa34acbb3c4f8513b91b123db17d5591537e8f5113ff3fbd216"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\blinkEventDensity.m",
+      "archive": "local/legacy-cops-task-analysis/blinkEventDensity.m",
+      "bytes": 6063,
+      "sha256": "0c4a9b938a0c9d569413ee788574ad7a341c7449f12e6c22298450aa615cb645"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\blinkHmmTransitions.m",
+      "archive": "local/legacy-cops-task-analysis/blinkHmmTransitions.m",
+      "bytes": 194,
+      "sha256": "acbfbab0b8621c6ae5171051df95933f199b89a15803a5a1696817ff8508d49b"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\blinkHmmTransitionsDays.m",
+      "archive": "local/legacy-cops-task-analysis/blinkHmmTransitionsDays.m",
+      "bytes": 289,
+      "sha256": "76c207a0e7ebea493bd0478d3acb2354ed1786b3bb693e91013b5c6265a4d88e"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\blinkRew.m",
+      "archive": "local/legacy-cops-task-analysis/blinkRew.m",
+      "bytes": 175,
+      "sha256": "6aa29364b92ae8ea145e66ab8b4e68c15f170c75e07ae966ffe89d2d289fda4d"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\buildCcgTrackingEpisodes.m",
+      "archive": "local/legacy-cops-task-analysis/buildCcgTrackingEpisodes.m",
+      "bytes": 1202,
+      "sha256": "4cf32324773cf048ad587373505db91687dd4ea472e03fab8f1c656ca0b29f79"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\ccg.m",
+      "archive": "local/legacy-cops-task-analysis/ccg.m",
+      "bytes": 140458,
+      "sha256": "05935271552e78ab6b08631e1ebf55a450243d15babeb4820664dee9202b7e68"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\ccg2day.m",
+      "archive": "local/legacy-cops-task-analysis/ccg2day.m",
+      "bytes": 12340,
+      "sha256": "8da05221935a0a6505ec8363ea847199ffbea4ea443d50a925fbae736b2a0523"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\ccg_collect_script",
+      "archive": "local/legacy-cops-task-analysis/ccg_collect_script",
+      "bytes": 1115,
+      "sha256": "a662eaa9e677058f44ae05971758aa426c5d4773a152a89e69a21612758f5c86"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\ccg_collect_script.asv",
+      "archive": "local/legacy-cops-task-analysis/ccg_collect_script.asv",
+      "bytes": 6276,
+      "sha256": "a5eb1189131669c41886ff1a85e852ff5ba506b75aeb380c97f6c11aafc1ff86"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\ccg_collect_script.m",
+      "archive": "local/legacy-cops-task-analysis/ccg_collect_script.m",
+      "bytes": 6531,
+      "sha256": "86b6241945fa05218ba4da99dcd07fa0a2ef6268098df28d19f30a10d6b981a6"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\ccgSac.m",
+      "archive": "local/legacy-cops-task-analysis/ccgSac.m",
+      "bytes": 35375,
+      "sha256": "fac37bbf1b24da4de2893239908b7eec3aaad92db57d71946ba7c703db61ce97"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\ccgSacAmp.m",
+      "archive": "local/legacy-cops-task-analysis/ccgSacAmp.m",
+      "bytes": 33411,
+      "sha256": "22f5831a177d633eb30a2977a97739d382f6bfd3b76c644b71f97df961734e25"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\ccgSacRew.m",
+      "archive": "local/legacy-cops-task-analysis/ccgSacRew.m",
+      "bytes": 36714,
+      "sha256": "0681d5b972e0040d991c7bc17020b49237f8fa95c4fb6fd0229e6b01c2dc2302"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\checkClockSync.m",
+      "archive": "local/legacy-cops-task-analysis/checkClockSync.m",
+      "bytes": 10877,
+      "sha256": "d546b2627a013b25aa19d80910df330ee7abfb279c66456a4566f038e7def8dc"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\checkDatapixxGetTime.m",
+      "archive": "local/legacy-cops-task-analysis/checkDatapixxGetTime.m",
+      "bytes": 4030,
+      "sha256": "130b68e523c0612adf3158cf8a28d781e22353a661edef606b5cde498685c3b9"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\checkPeakTrackFrac.m",
+      "archive": "local/legacy-cops-task-analysis/checkPeakTrackFrac.m",
+      "bytes": 5937,
+      "sha256": "144e05ce32521fc2747314d11a83c9b2031deb6fb3142f157b12619d1e58a21c"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\classifyGazeState.m",
+      "archive": "local/legacy-cops-task-analysis/classifyGazeState.m",
+      "bytes": 15403,
+      "sha256": "689d5bb605d579596187558a7f2018e02fa172627fc8d36d83969f8f8bc92268"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\collectCCG2.m",
+      "archive": "local/legacy-cops-task-analysis/collectCCG2.m",
+      "bytes": 57374,
+      "sha256": "75bd4ab6c176ab9a18f224d6df92a94ab4f62058018163f8f985efc756f0f7be"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\collectCoPsSessionSummaries.asv",
+      "archive": "local/legacy-cops-task-analysis/collectCoPsSessionSummaries.asv",
+      "bytes": 38684,
+      "sha256": "5af46de6c724148be1c0d7581bc62ba4a3ac2067de201f32a7e0649b4c7e6e0f"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\collectCoPsSessionSummaries.m",
+      "archive": "local/legacy-cops-task-analysis/collectCoPsSessionSummaries.m",
+      "bytes": 54083,
+      "sha256": "2e3bc4333b7683e370d280f3c83f05fc34fccede20509e12102a8dc3472584f7"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\collectGazeHeat.m",
+      "archive": "local/legacy-cops-task-analysis/collectGazeHeat.m",
+      "bytes": 41650,
+      "sha256": "5287913f792933f69adff04e13049219921490b2167275426acb91935e1927ea"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\collectGazeHeatTrajectory.m",
+      "archive": "local/legacy-cops-task-analysis/collectGazeHeatTrajectory.m",
+      "bytes": 38067,
+      "sha256": "6664bf703812386efe7f2b6957dd5446b51aaecb324be4e38c17bfa06723d3c2"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\comparePars.m",
+      "archive": "local/legacy-cops-task-analysis/comparePars.m",
+      "bytes": 5273,
+      "sha256": "1d24f602aa085033f5cdc76b98527b4d36532f9d91c64b881e3aefccc1ec2b7e"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\compareTargetEccentricity.m",
+      "archive": "local/legacy-cops-task-analysis/compareTargetEccentricity.m",
+      "bytes": 14616,
+      "sha256": "d2404fdd091f97bfae61986a860b2232af482403032d05883a43bc5f77c65e25"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\debugPhotodiodeSync.m",
+      "archive": "local/legacy-cops-task-analysis/debugPhotodiodeSync.m",
+      "bytes": 5973,
+      "sha256": "bc7702a4b8e54d33184dad9f5969c184039125b001c2f1c979df46df58df0e8c"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\debugSaccadeDetection.m",
+      "archive": "local/legacy-cops-task-analysis/debugSaccadeDetection.m",
+      "bytes": 9219,
+      "sha256": "2672251bc5dac0f3b64d6507a3be3178c8fa924862416db85d2ccb2b768c87cb"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\eccentricityHmmTransitions.m",
+      "archive": "local/legacy-cops-task-analysis/eccentricityHmmTransitions.m",
+      "bytes": 5669,
+      "sha256": "5e4b829b8a9b6c938239eb676896e680e3ed9421cd8f3b45fa10dd72f94a1cd6"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\eccentricityHmmTransitionsDays.m",
+      "archive": "local/legacy-cops-task-analysis/eccentricityHmmTransitionsDays.m",
+      "bytes": 306,
+      "sha256": "622ab6861277fcd756e3391652b57e5f4aa4d088107d1ba9b0681ae5f8d60e07"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\errDistReg.m",
+      "archive": "local/legacy-cops-task-analysis/errDistReg.m",
+      "bytes": 29920,
+      "sha256": "0686e2c7714bf18fa6f4866c3356172edad7b4a6ff8f84eaed66eb5745c2f094"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\eventDensityDays.m",
+      "archive": "local/legacy-cops-task-analysis/eventDensityDays.m",
+      "bytes": 9100,
+      "sha256": "c63dc4ee157127832435706aab40cbfc26f14caf697a1fb78dd0704ae279221a"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\exDay.m",
+      "archive": "local/legacy-cops-task-analysis/exDay.m",
+      "bytes": 15211,
+      "sha256": "f06757d5b3f0089b87a3a385b12f047b0b45a909d8ae82eb8456680c8f974505"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\exportCollectCoPsSessionSummariesForR.m",
+      "archive": "local/legacy-cops-task-analysis/exportCollectCoPsSessionSummariesForR.m",
+      "bytes": 11041,
+      "sha256": "6b594c83051bf8e4f301cc9d4d3d2f06d38c5146661a27cde3b9629fab790db4"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\exportCoPsTwoTargetLqg.m",
+      "archive": "local/legacy-cops-task-analysis/exportCoPsTwoTargetLqg.m",
+      "bytes": 25908,
+      "sha256": "69150beaae630f5e9bc2cc386bdc262ba18a9b0eadd98a7c1f8f9c01cb6fee09"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\exportHMM.m",
+      "archive": "local/legacy-cops-task-analysis/exportHMM.m",
+      "bytes": 46772,
+      "sha256": "e42dadb7590e289897cdea7470e3b8a5eb747db194160d04437cfe7653d6a4e1"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\exportHMMbatch.m",
+      "archive": "local/legacy-cops-task-analysis/exportHMMbatch.m",
+      "bytes": 12091,
+      "sha256": "0099d2c91232f6014f3c8fb0ef400e6fadebba8a9d7ec25c5d10745e80e1efcd"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\exportPupilHmmRegressors.m",
+      "archive": "local/legacy-cops-task-analysis/exportPupilHmmRegressors.m",
+      "bytes": 14974,
+      "sha256": "d8d0ab6eaf0a7ed68b2d6b4f56cf93690052fd24b12417d5f0c813d449900e7b"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\exportSelReg.m",
+      "archive": "local/legacy-cops-task-analysis/exportSelReg.m",
+      "bytes": 20843,
+      "sha256": "5ce8f27f131b2976c6f64c6b9fa6c7c8943fd9cc7e3f4b16788b5f528c626045"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\exportTrackReg.m",
+      "archive": "local/legacy-cops-task-analysis/exportTrackReg.m",
+      "bytes": 764,
+      "sha256": "8f16c7ef73f004ed79bb703f7a86b2fd34912804ff579ef389e3946e45b4b5ad"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\fitPupilExperimentalPositionBias.m",
+      "archive": "local/legacy-cops-task-analysis/fitPupilExperimentalPositionBias.m",
+      "bytes": 4208,
+      "sha256": "7e91cca2341d78659b39c4a03764d552f4f278bcabe7c1d30ca925c8450e63f8"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\fitPupilExperimentalSaccadeKernel.m",
+      "archive": "local/legacy-cops-task-analysis/fitPupilExperimentalSaccadeKernel.m",
+      "bytes": 4282,
+      "sha256": "9910a593646bb1a34acca50d1f870944bd3dab0797f58c9fd9e68597bd690c73"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\fitPupilPositionBias.m",
+      "archive": "local/legacy-cops-task-analysis/fitPupilPositionBias.m",
+      "bytes": 10824,
+      "sha256": "bad4746f9b99a75d4bea246fbd0a5da4476ac95a77ad67e53412a9d13d8b501e"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\fitPupilTransitionDeconvolution.m",
+      "archive": "local/legacy-cops-task-analysis/fitPupilTransitionDeconvolution.m",
+      "bytes": 5154,
+      "sha256": "59321028a409958b07bb2f6cd543075af9d9574c6762756c56304ee632ad0caa"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\gazeHeat.m",
+      "archive": "local/legacy-cops-task-analysis/gazeHeat.m",
+      "bytes": 34869,
+      "sha256": "7eb8bcb92541f341ba30c62e4710dfbb9bf73c4baa43fa949be4bccbb8c7aef6"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\gazeHeatDay.m",
+      "archive": "local/legacy-cops-task-analysis/gazeHeatDay.m",
+      "bytes": 5407,
+      "sha256": "8123aa923a783ca2673c5bcf941831c660b8c41e1c5b8a2607f89461061352a2"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\gazeHeatTrajDay.m",
+      "archive": "local/legacy-cops-task-analysis/gazeHeatTrajDay.m",
+      "bytes": 5212,
+      "sha256": "34fd8f0a1958ae43ba89950e499ca33a952e33fc468490c293330e6b5aff3b45"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\gazeHeatTrajectory.m",
+      "archive": "local/legacy-cops-task-analysis/gazeHeatTrajectory.m",
+      "bytes": 20837,
+      "sha256": "7d65686321cb81591350a0b9e2b66ad065bba869a2d122878035dbe019709e1e"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\assignTargetIdentityCoPs.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/assignTargetIdentityCoPs.m",
+      "bytes": 1543,
+      "sha256": "d87e1b95a703c010ae4f89067a5e3cf2b195ab6aad5315a972af5f1781c6d5e7"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\calcCtrTrackingBias.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/calcCtrTrackingBias.m",
+      "bytes": 6743,
+      "sha256": "34a17867c99d80271f66ac2491ad9cfa762ce5ba57cbce0371baec1781287a48"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\calcRewPerTp.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/calcRewPerTp.m",
+      "bytes": 3481,
+      "sha256": "6fce0ea29e9f24921c7d3d92e20ce0a5c510453d2f96f69c56828c4c21018b26"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\calcSwitching.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/calcSwitching.m",
+      "bytes": 3352,
+      "sha256": "5077f7bc3cadffe3e1f17f485084e526c43a64e4f261c3cd73df4881ac1e69b5"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\classifyQuadrantCoPs.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/classifyQuadrantCoPs.m",
+      "bytes": 537,
+      "sha256": "acca03f63cf931df8a4433ca7295c931dd6f764f3c0ac70cf05abd0c2e30c0f8"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\computeDistanceToTargets.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/computeDistanceToTargets.m",
+      "bytes": 202,
+      "sha256": "c310e8a75b443f552f39c8c9a0c35ff53d5ad205dbf694666000b6851004df59"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\computePeakChoiceMetricsCoPs.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/computePeakChoiceMetricsCoPs.m",
+      "bytes": 7090,
+      "sha256": "ffc73f619d5bc0728543895bde9927638edecd71948bc4235f042a821bdacd42"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\computeQuadrantTimes.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/computeQuadrantTimes.m",
+      "bytes": 411,
+      "sha256": "98b9c894648d7a2627e68668f2c9e6834e548ee8d16471980dcc43aab6485666"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\computeStepCaptureMetrics.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/computeStepCaptureMetrics.m",
+      "bytes": 2434,
+      "sha256": "e6cebda7f6f3450cdb4de8f7be05359931cbdfa0e9ce6060944dcd6c5886d65d"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\computeStepIndices.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/computeStepIndices.m",
+      "bytes": 24682,
+      "sha256": "bb704b158da98aa95ac90b003a2d69cc00acd506ee1785cd94967a9779c89c0c"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\computeTrackedBiasMetricsCoPs.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/computeTrackedBiasMetricsCoPs.m",
+      "bytes": 6098,
+      "sha256": "68e569168d9810bd77799e08d39f182ad165a0267fc0f188ddb437104d3860b7"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\computeVelocityCcgRowsCoPs.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/computeVelocityCcgRowsCoPs.m",
+      "bytes": 4979,
+      "sha256": "2844386ad99436a24036ad8c4d16357e2c893eaa47532e209aa9a4ad9103b8a1"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\convertCoPsPxFieldsToDeg.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/convertCoPsPxFieldsToDeg.m",
+      "bytes": 2964,
+      "sha256": "499b271e81cdb0631ce46581acac4fd43d6e7933f018f60cbf6a0da98474a5c5"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\detectTrackedSamplesCoPs.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/detectTrackedSamplesCoPs.m",
+      "bytes": 7534,
+      "sha256": "5574f8407c3636733f523d36e81eac0fbb734d3e7e0d07e23a228745df78a31e"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\detectTrackingSaccadesCoPs.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/detectTrackingSaccadesCoPs.m",
+      "bytes": 2263,
+      "sha256": "edad016a810bbf958bf7a5458bde4d2e538bbdef11af38979981c6a425c20318"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\estimateLagMs.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/estimateLagMs.m",
+      "bytes": 626,
+      "sha256": "cf1e269b60a38a78e26baeb714eae60c1b6866da821e47d52fbae5cfbe74323d"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\exBind.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/exBind.m",
+      "bytes": 8915,
+      "sha256": "ed3d530ee5ef1f0c1dc922a7560400957cf119b09b754d26491c2d91c2a5644d"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\exD.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/exD.m",
+      "bytes": 6264,
+      "sha256": "dbb582516c865510cf5dc3c6ba45e776b7755f7d97659a68a32917acfc45a570"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\getfieldOrNaN.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/getfieldOrNaN.m",
+      "bytes": 193,
+      "sha256": "921563671e095af4f1eca5fbbf8f790d0a43849741040e570a2efb0dcac6e342"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\getGaussianCenterPx.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/getGaussianCenterPx.m",
+      "bytes": 1070,
+      "sha256": "8e950776f85e235ccc636e361dc95e6ef32e1f7cde87cd62e3523b53f4edec66"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\inferFs.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/inferFs.m",
+      "bytes": 194,
+      "sha256": "5930451352f4df0db1d40f7104dc5bef1e7b4135da6411aeb4f634aefad51764"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\mapTargetsByStep.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/mapTargetsByStep.m",
+      "bytes": 1297,
+      "sha256": "4f2865d9fe5a80fbf9c09c6c974a27512515ee168f5fc5bc5fbfc58a021b07af"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\normStep2px.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/normStep2px.m",
+      "bytes": 1291,
+      "sha256": "49d8f4053bd1ba04b3e50d58ed971512a243adf0474c175908473430f6deda99"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\plotCoPsEyeQC.asv",
+      "archive": "local/legacy-cops-task-analysis/helpers/plotCoPsEyeQC.asv",
+      "bytes": 7070,
+      "sha256": "aab665cd5dc68cff0865e626897af1aa5363d8f6572d711e65d8610966f672e7"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\plotCoPsEyeQC.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/plotCoPsEyeQC.m",
+      "bytes": 7193,
+      "sha256": "eab3611854aa8bc2fe5aaa244713a5fb448c1e7178a3c4ea7ab5aeedb9aae192"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\plotGazeVRewDist.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/plotGazeVRewDist.m",
+      "bytes": 995,
+      "sha256": "f88ef5d197c23d9d96e904ec9edcc8bc4b602960e1d8fa577a3fcf5389502cb7"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\preprocessGazeForCcgCoPs.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/preprocessGazeForCcgCoPs.m",
+      "bytes": 2912,
+      "sha256": "00864b5eb3f7d7d4105d8845c274b1976210c08e0a59c7f9f24f730054e4c65a"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\px2deg.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/px2deg.m",
+      "bytes": 1491,
+      "sha256": "80423c45715938474bd6c15c6c201ac4a4e28a5f9f71b1f68598214515b03f5a"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\reconstructEyePx.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/reconstructEyePx.m",
+      "bytes": 38488,
+      "sha256": "edccc4f764ec3f04e9e5a6ae8064f388b4224c9353523f88b044b6f92aefcaa8"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\refGroupTrialGroupsCoPs.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/refGroupTrialGroupsCoPs.m",
+      "bytes": 6448,
+      "sha256": "f5dfc372a99a8fd7958b324eee3eca5779acf752396c1a73e9a312746854359e"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\rewardDistanceAccumulatorCoPs.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/rewardDistanceAccumulatorCoPs.m",
+      "bytes": 2012,
+      "sha256": "c6ed73a43c56b8d0fac4215e335bb5c4ad0566969971dbac3fd4667de7140c86"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\safeDeltaField.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/safeDeltaField.m",
+      "bytes": 328,
+      "sha256": "41c0d2fdd91d6df8c085cfc830feea8215a5538aa869402cf3bfaa9ae2d8fc3b"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\selectTrials.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/selectTrials.m",
+      "bytes": 926,
+      "sha256": "c41d90f1bca18ec98bffb331deebbce616c8895efacb1ed94a740621814e3957"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\helpers\\vertcatNonEmptyTablesCoPs.m",
+      "archive": "local/legacy-cops-task-analysis/helpers/vertcatNonEmptyTablesCoPs.m",
+      "bytes": 524,
+      "sha256": "ebefcb756448143f488bc8d836306a3b4d3d039bb5506d75c1d7698c56d19a63"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\isi.m",
+      "archive": "local/legacy-cops-task-analysis/isi.m",
+      "bytes": 11673,
+      "sha256": "3b8df4a705e2be574796ce9f71ee624d7ed941bbf2851d835448231372fa23a1"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\LQG_MODELING_HANDOFF.md",
+      "archive": "local/legacy-cops-task-analysis/LQG_MODELING_HANDOFF.md",
+      "bytes": 23432,
+      "sha256": "58493d5eb6dff333a280f9cb8e78144ea8c3fb74707f7de479d87404504a1176"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\mergeCoPsHmmStruct.m",
+      "archive": "local/legacy-cops-task-analysis/mergeCoPsHmmStruct.m",
+      "bytes": 7102,
+      "sha256": "7b3e33593e422875cf3251f2b81bf3143554de26f0e341f265856cef198678e3"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\plotCCG.m",
+      "archive": "local/legacy-cops-task-analysis/plotCCG.m",
+      "bytes": 565,
+      "sha256": "9708d31060586facd90bf0a4faac8ca58028cd0da186e582b735faac0b9900c3"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\plotCCG2.m",
+      "archive": "local/legacy-cops-task-analysis/plotCCG2.m",
+      "bytes": 30702,
+      "sha256": "df537333bd1d4de5b4172f0a877bd3b85bb7d8f3826e1f245104e63a2f2d119e"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\plotCCG2Aggregate.m",
+      "archive": "local/legacy-cops-task-analysis/plotCCG2Aggregate.m",
+      "bytes": 18415,
+      "sha256": "0e8cc81e2efc7459097921e52ab46b3dc69e022ff9d39486561b7b42a735d5a9"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\plotCCGsac.m",
+      "archive": "local/legacy-cops-task-analysis/plotCCGsac.m",
+      "bytes": 583,
+      "sha256": "9cfd8d838a69a6e4d3b6bd1c56ed0228c78b8a02258a5cc1cd831d364f1deae8"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\plotCCGSacAmp.m",
+      "archive": "local/legacy-cops-task-analysis/plotCCGSacAmp.m",
+      "bytes": 618,
+      "sha256": "fa06b2caff05148e6fc9ed04e489033a47154dccad0557ac22f979d1f3d464bc"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\plotCCGSacRew.m",
+      "archive": "local/legacy-cops-task-analysis/plotCCGSacRew.m",
+      "bytes": 640,
+      "sha256": "45df1ff5b8835af5daf548e2c40fc4fc51a5cff951b664f387bee57f847c6171"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\plotCorr.m",
+      "archive": "local/legacy-cops-task-analysis/plotCorr.m",
+      "bytes": 8928,
+      "sha256": "4329abf5c605499f8aedaa847778e497281f1a93e8061e7cd4cfb2c4de86fcbf"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\plotGazeAcorr.m",
+      "archive": "local/legacy-cops-task-analysis/plotGazeAcorr.m",
+      "bytes": 14664,
+      "sha256": "386265a33f5d82be29c646bbb55d1d712a295e93fe22403206a9bf5c144194d4"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\plotGazeHeatAggregate.m",
+      "archive": "local/legacy-cops-task-analysis/plotGazeHeatAggregate.m",
+      "bytes": 12418,
+      "sha256": "a843a41fdd38be068a81c0bb6d7881f2a7345d2d1f934a0bd25ef35a5fd97513"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\plotGazeHeatTrajectory.m",
+      "archive": "local/legacy-cops-task-analysis/plotGazeHeatTrajectory.m",
+      "bytes": 5837,
+      "sha256": "cc7e0ce5403f989367fade87fcb247dd8b558213d94f2bc0245ed79a0673e478"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\plotGazeHeatTrajectoryAggregate.m",
+      "archive": "local/legacy-cops-task-analysis/plotGazeHeatTrajectoryAggregate.m",
+      "bytes": 17754,
+      "sha256": "004bbfd1060c6d187c617ec71a4138066b4bcf1d68865b37c6aff3fe071815b5"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\plotGazeRewDist.m",
+      "archive": "local/legacy-cops-task-analysis/plotGazeRewDist.m",
+      "bytes": 4671,
+      "sha256": "c02e735176105d6a2e6a4c0f18abaebbc66da5905e12ac57dab2704fbfaca395"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\plotGazeRewDistDay.m",
+      "archive": "local/legacy-cops-task-analysis/plotGazeRewDistDay.m",
+      "bytes": 8234,
+      "sha256": "58f534f0265dcee0edfe86bf594f9919e7e8ac0f4279e0e15826a6a097dde394"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\plotGazeRewDistDays.m",
+      "archive": "local/legacy-cops-task-analysis/plotGazeRewDistDays.m",
+      "bytes": 19493,
+      "sha256": "9476674de6974ed2ace1f89cb12ffeb9f15d7d28de408ece38539a2e8f973487"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\plotGazeState.m",
+      "archive": "local/legacy-cops-task-analysis/plotGazeState.m",
+      "bytes": 11751,
+      "sha256": "08b66002b5b59da2f18da40f66a425ef07639324cc98b3608ac9abccca1afc5d"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\plotRew.m",
+      "archive": "local/legacy-cops-task-analysis/plotRew.m",
+      "bytes": 21383,
+      "sha256": "af28744793e0ef57889175946ac0c274a2a360db136dcc679367973de76a4d90"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\plotRewardSaccAmp.m",
+      "archive": "local/legacy-cops-task-analysis/plotRewardSaccAmp.m",
+      "bytes": 5011,
+      "sha256": "47b1dd34e1b70d227d8bd652701471a8420122e01734badf232b8de697d4bfb0"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\plotRewardSaccErr.m",
+      "archive": "local/legacy-cops-task-analysis/plotRewardSaccErr.m",
+      "bytes": 5025,
+      "sha256": "2bc00eab76684c48672e10024d9199209974873e8ace5a5b7b059c5d37db69cf"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\plotRewardSaccProb.m",
+      "archive": "local/legacy-cops-task-analysis/plotRewardSaccProb.m",
+      "bytes": 3889,
+      "sha256": "002e6f5648ee49c46550de2e9dc7f8515a00ea37605e83f244760ca6cd08a744"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\plotRewardSaccVel.m",
+      "archive": "local/legacy-cops-task-analysis/plotRewardSaccVel.m",
+      "bytes": 4228,
+      "sha256": "38999af86d35355c0bfe8a4aebc8199477beffd3405ea2d8692ee94b41ddffc5"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\plotRewardSwitchProb.m",
+      "archive": "local/legacy-cops-task-analysis/plotRewardSwitchProb.m",
+      "bytes": 3810,
+      "sha256": "37fc8958c4cd2b768c9304ed59dd8385ff0efabdde6eb80142b36d92f1af9a03"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\plotRewTrigSacAmp.m",
+      "archive": "local/legacy-cops-task-analysis/plotRewTrigSacAmp.m",
+      "bytes": 3786,
+      "sha256": "2e6e64e8b36c1a9feae4f2563079e9c5df15e441016da78f9e36f4ac9e5ee4d9"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\plotRewTrigSacErr.m",
+      "archive": "local/legacy-cops-task-analysis/plotRewTrigSacErr.m",
+      "bytes": 3796,
+      "sha256": "5b44d0ae75bfc8b147faed644c5e82bdceff210141f1c92deeec7c4b610c81af"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\plotRewTrigSacProb.m",
+      "archive": "local/legacy-cops-task-analysis/plotRewTrigSacProb.m",
+      "bytes": 11623,
+      "sha256": "b503c448bcf91b7c9f678554d7fccf998357dcb2dbba4bbc23e46928e075724e"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\plotRewTrigSacVel.m",
+      "archive": "local/legacy-cops-task-analysis/plotRewTrigSacVel.m",
+      "bytes": 247,
+      "sha256": "0479c1c56a054093df6318dd2eac0303f4a0eca1007fc2b2c3881cc5a9017769"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\plotRewTrigVel.m",
+      "archive": "local/legacy-cops-task-analysis/plotRewTrigVel.m",
+      "bytes": 3768,
+      "sha256": "d08d1d8a933ada1415441e3da390d38e82d35f1b89f50e5a40e5ee8dc8b6c3d9"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\plotSacTrigErr.m",
+      "archive": "local/legacy-cops-task-analysis/plotSacTrigErr.m",
+      "bytes": 26301,
+      "sha256": "5a4007c25f3310950890914b418e31fd673ec71efaf9e276c36d7c0deed8eae0"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\plotSacTrigRew.m",
+      "archive": "local/legacy-cops-task-analysis/plotSacTrigRew.m",
+      "bytes": 5805,
+      "sha256": "9edb612c666b9e2468e876fab8960d7ea0bbafabfea6f4c6bbdb1187a63cc514"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\plotStepTriggeredLag.m",
+      "archive": "local/legacy-cops-task-analysis/plotStepTriggeredLag.m",
+      "bytes": 14045,
+      "sha256": "2ff706c9bbf982e70c2dd46e075adcea4972a5f3ceb6bf5dd50da76c802057af"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\plotTargetAcorr.m",
+      "archive": "local/legacy-cops-task-analysis/plotTargetAcorr.m",
+      "bytes": 22165,
+      "sha256": "701c048cb8279a6ad710f6df48575d50baa8e98936580610624c99f54cf2fd40"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\plotTrackEpi.m",
+      "archive": "local/legacy-cops-task-analysis/plotTrackEpi.m",
+      "bytes": 6153,
+      "sha256": "11aaea1bf17dd7a6295b06727461e71fa7a27ddc8e9af328065ad42287b37dbe"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\plotTraj.m",
+      "archive": "local/legacy-cops-task-analysis/plotTraj.m",
+      "bytes": 17849,
+      "sha256": "4bbabdd9bc3a0bc4baf0c02b147391c4bdb5cc3e251b2b271fdffc41bdbefb84"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\poster_plot_heat",
+      "archive": "local/legacy-cops-task-analysis/poster_plot_heat",
+      "bytes": 329,
+      "sha256": "681f7d533d3f5ca1c3424f19a8a049ef2472afb735f3697ace53b46491f8f037"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\poster_plot_heat.asv",
+      "archive": "local/legacy-cops-task-analysis/poster_plot_heat.asv",
+      "bytes": 4255,
+      "sha256": "0e3b4d165ff9e0d4a50040094e24223e59afa4ed7f1652e2ec544633b4c19969"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\poster_plot_heat.m",
+      "archive": "local/legacy-cops-task-analysis/poster_plot_heat.m",
+      "bytes": 4431,
+      "sha256": "c088ffcee5ae421afceb4b70dbb0bc53def11eada0ff803ae27d8e3323695fdf"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\poster_plot_traj_script.asv",
+      "archive": "local/legacy-cops-task-analysis/poster_plot_traj_script.asv",
+      "bytes": 4971,
+      "sha256": "4ef7ab60276a7b683c4e8902e566fe13e709ba1d0a5558dc02740bcff808c546"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\poster_plot_traj_script.m",
+      "archive": "local/legacy-cops-task-analysis/poster_plot_traj_script.m",
+      "bytes": 5121,
+      "sha256": "5d835a211c6fc77b3199bd491ae2776dcfdda01cb2abe770c874b1a885b55759"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\postEventLagErr.m",
+      "archive": "local/legacy-cops-task-analysis/postEventLagErr.m",
+      "bytes": 54962,
+      "sha256": "e27ee438d62ed6b51655d1384bea60cccb4df637365ae9bc98d2050f99741f67"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\processCoPsEye.asv",
+      "archive": "local/legacy-cops-task-analysis/processCoPsEye.asv",
+      "bytes": 97938,
+      "sha256": "d12ad1d3a92b603930a1b74c99f4681d1cd8cfb497a24c188fc273e62763b27e"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\processCoPsEye.m",
+      "archive": "local/legacy-cops-task-analysis/processCoPsEye.m",
+      "bytes": 100585,
+      "sha256": "a77f0a949f3ea74383a35c6b6331a90b5bb0f45f68f2015514e39f2777bbf613"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\pup_script.m",
+      "archive": "local/legacy-cops-task-analysis/pup_script.m",
+      "bytes": 6125,
+      "sha256": "a371f0f93f1e873af7cc6fb46a5d9b0173402b396dd4a1751e6170290ddb65f8"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\pupilEyeCalSaccades.m",
+      "archive": "local/legacy-cops-task-analysis/pupilEyeCalSaccades.m",
+      "bytes": 10669,
+      "sha256": "72461389b71c2c895423d62aeb4bc62aa69d48950fce0108bd7d418edb35f09d"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\pupilHmmStateMeans.m",
+      "archive": "local/legacy-cops-task-analysis/pupilHmmStateMeans.m",
+      "bytes": 3623,
+      "sha256": "422d3f9fcd88d3a23c877faf25a22912b5b562117e08cd2fdedb1479ce03308f"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\pupilHmmStateMeansDays.m",
+      "archive": "local/legacy-cops-task-analysis/pupilHmmStateMeansDays.m",
+      "bytes": 30418,
+      "sha256": "9cfca63864d66b2f400d7da9a4aff612fb6c76e074261199a165c2e40372595d"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\pupilHmmTransitions.m",
+      "archive": "local/legacy-cops-task-analysis/pupilHmmTransitions.m",
+      "bytes": 57017,
+      "sha256": "d05d15131be355dbfa49ac3cc2546d5caa7cd6b20937069dc466598e36ad229a"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\pupilHmmTransitions_preprocessing.txt",
+      "archive": "local/legacy-cops-task-analysis/pupilHmmTransitions_preprocessing.txt",
+      "bytes": 6519,
+      "sha256": "5723cf1874f97035c9faaf9f4359cd863b1c5c7e9b170282cc6c98e248202187"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\pupilHmmTransitionsDays.m",
+      "archive": "local/legacy-cops-task-analysis/pupilHmmTransitionsDays.m",
+      "bytes": 22268,
+      "sha256": "8cbff4b8e26a2296e02f8d79a8e1dd08348bd8c3a44047e7596e37b531c6b3b4"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\pupRew.m",
+      "archive": "local/legacy-cops-task-analysis/pupRew.m",
+      "bytes": 20121,
+      "sha256": "9209c720475db52ed7f6399fec6c9de81ff6df8c94db6505dbc296ed021cb521"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\resolveCcgPlotColors.m",
+      "archive": "local/legacy-cops-task-analysis/resolveCcgPlotColors.m",
+      "bytes": 7072,
+      "sha256": "effe7b1ddf22f1b80d49b9c55ae7ce54080cd39cc4745033c6f207ff6506bc6e"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\rewardHmmTransitions.m",
+      "archive": "local/legacy-cops-task-analysis/rewardHmmTransitions.m",
+      "bytes": 3680,
+      "sha256": "4d69dda94334917433d4a35e4395962512f83fb117db794610c2e07c07f06105"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\rewardHmmTransitionsDays.m",
+      "archive": "local/legacy-cops-task-analysis/rewardHmmTransitionsDays.m",
+      "bytes": 289,
+      "sha256": "90fc782ae63f40e8f1672caae410fd8604d3604353955cd22ea332848e06d4c3"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\rewardTriggeredSaccades.m",
+      "archive": "local/legacy-cops-task-analysis/rewardTriggeredSaccades.m",
+      "bytes": 21733,
+      "sha256": "f493a53dfe37e466558fbd5fbd6ad4ed5e13dc63832a0f2e82626efa42557b80"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\rewHeat.m",
+      "archive": "local/legacy-cops-task-analysis/rewHeat.m",
+      "bytes": 46902,
+      "sha256": "e3e79eeb2ec8e26fb5ad31a5c36d3cd4f9214a108d8accaa40b7bedc47c494de"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\rewTrigSac.m",
+      "archive": "local/legacy-cops-task-analysis/rewTrigSac.m",
+      "bytes": 592,
+      "sha256": "daadefc3349a095a81bb845feb6ac4783aa79d5126279bb5b9283c0564cac733"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\saccadeCorrectiveness.m",
+      "archive": "local/legacy-cops-task-analysis/saccadeCorrectiveness.m",
+      "bytes": 33676,
+      "sha256": "f2dff5cfb819a5ad4f0c87c3f9de2da68d102cc8206319dd1a231c64262b7b79"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\saccadeGain.m",
+      "archive": "local/legacy-cops-task-analysis/saccadeGain.m",
+      "bytes": 10578,
+      "sha256": "7a4e9ed8212c515b8a7db22cec5b2055b94d56d4f43e808b50ea6ee129220d2b"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\saccStepLatency.m",
+      "archive": "local/legacy-cops-task-analysis/saccStepLatency.m",
+      "bytes": 23590,
+      "sha256": "5d9a819d9376bad2417b5be80e0a70cd85dd20c5d49a806fbd256305a6f70063"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\sacTrigErr.m",
+      "archive": "local/legacy-cops-task-analysis/sacTrigErr.m",
+      "bytes": 294,
+      "sha256": "349b3df68ccd0b4dad2ad4ffd243f0039a5722cfc9a748e208cdcbae60eb0315"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\sacTrigRew.m",
+      "archive": "local/legacy-cops-task-analysis/sacTrigRew.m",
+      "bytes": 19199,
+      "sha256": "fee8c2eb1f10a1893d628334dc5afc86b8373ad9ad83f1a311733a0e56b40889"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\simCcgTargetResponse.m",
+      "archive": "local/legacy-cops-task-analysis/simCcgTargetResponse.m",
+      "bytes": 29009,
+      "sha256": "739f3da36c63a582c6a360a5bbc7496e99bf209428cf89df203376423546f285"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\spaceRidge.m",
+      "archive": "local/legacy-cops-task-analysis/spaceRidge.m",
+      "bytes": 31786,
+      "sha256": "5c0c04f7658b6d79369a9b740c06bff25edf6c89d40253a3120c60fe5aad22e1"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\targHeat.m",
+      "archive": "local/legacy-cops-task-analysis/targHeat.m",
+      "bytes": 47651,
+      "sha256": "8475695fc10e4064188ac75596f88248120ef18253f8017fc3ffc373e0f4cdf8"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\tempRidge.m",
+      "archive": "local/legacy-cops-task-analysis/tempRidge.m",
+      "bytes": 71299,
+      "sha256": "1905de2429a7a8d3310ab18f7b3a1d5d732cdc224f14ebe02dd4adf3d1554419"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\testCcgLagConvention.m",
+      "archive": "local/legacy-cops-task-analysis/testCcgLagConvention.m",
+      "bytes": 6986,
+      "sha256": "6f608cf3f47432606c98ee8e1dc01d650cade69177e0580da1236d0ee4361228"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\tmpDpPtbDurMismatch.m",
+      "archive": "local/legacy-cops-task-analysis/tmpDpPtbDurMismatch.m",
+      "bytes": 1478,
+      "sha256": "0c59c0fd9cd302e2e3dea6fa06bb0b0ff2f4ae20c0e58e7b2f58d663ff7995c0"
+    }
+  ],
+  "additional_backups": [
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\ccg_collect_script.asv",
+      "archive": "migration/cops-task-backups/cops_analysis/ccg_collect_script.asv",
+      "bytes": 6276,
+      "sha256": "a5eb1189131669c41886ff1a85e852ff5ba506b75aeb380c97f6c11aafc1ff86"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\cops_analysis\\poster_plot_traj_script.asv",
+      "archive": "migration/cops-task-backups/cops_analysis/poster_plot_traj_script.asv",
+      "bytes": 4971,
+      "sha256": "4ef7ab60276a7b683c4e8902e566fe13e709ba1d0a5558dc02740bcff808c546"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\ridge_script.asv",
+      "archive": "migration/cops-task-backups/ridge_script.asv",
+      "bytes": 1761,
+      "sha256": "946209dc5008f741ec19cf497f6b0fa164ac51a1e6f46484cc785742d3a3f7c3"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\ccg_script.m",
+      "archive": "local/legacy-cops-task-root-scripts/ccg_script.m",
+      "bytes": 191,
+      "sha256": "f8ff4bf0e17bbaf8b2d445089bdf370e69c3c126f5a7c33cda9e060237d8916f"
+    },
+    {
+      "source": "C:\\Users\\zajkowskiwk\\Documents\\cops-task\\ridge_script.m",
+      "archive": "local/legacy-cops-task-root-scripts/ridge_script.m",
+      "bytes": 2232,
+      "sha256": "8a6be84c64bd05d821ce44872bdafdd83c566855a463e830496516a9ce5def4f"
+    }
+  ]
+}

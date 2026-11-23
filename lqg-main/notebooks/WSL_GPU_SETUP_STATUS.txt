@@ -1,0 +1,65 @@
+WSL / JAX GPU setup status
+Updated: 2026-10-09
+
+Status
+------
+GPU setup is complete and verified.
+
+Installed environment
+---------------------
+- WSL version: 2.7.13
+- Distribution: Ubuntu-24.04 (WSL 2)
+- Linux user: zajkowskiwk
+- Python: 3.12
+- Virtual environment: /home/zajkowskiwk/.venvs/vsg-lqg-gpu
+- Jupyter kernel: Python (vsg-lqg GPU/WSL)
+- JAX: 0.11.2 with CUDA 13 wheels
+- GPU: NVIDIA GeForce RTX 4080, 16 GB
+- Verified backend: gpu, device cuda:0
+
+Recommended recovery settings
+-----------------------------
+N_JOBS = 1
+OPTIMIZER_BACKEND = 'jax'
+JAX_PRECISION = 'mixed'
+
+The setup script now defaults XLA_PYTHON_CLIENT_PREALLOCATE=false so JAX does
+not try to reserve most RTX 4080 memory while Windows display applications are
+using it. Override this environment variable only when benchmarking a dedicated
+GPU workload.
+
+Matched 4096 x 4096 benchmark
+-----------------------------
+Windows CPU (JAX 0.10.1):
+- float32 median steady time: 0.099842 s
+- float64 median steady time: 0.239986 s
+
+WSL RTX 4080 (JAX 0.11.2):
+- float32 median steady time: 0.003345 s
+- float64 median steady time: 0.172848 s
+
+Thus the GPU is about 30x faster for this float32 workload, while float64 is
+only about 1.4x faster. Mixed precision is important on the RTX 4080.
+
+Benchmark files
+---------------
+- notebooks/jax_cpu_benchmark.json
+- notebooks/jax_gpu_benchmark.json
+
+Windows/WSL notes
+-----------------
+- HKLM\SOFTWARE\Policies\WSL\AllowWSL was explicitly enabled with user
+  approval.
+- Direct wsl.exe enumeration from the Codex Windows sandbox can still return
+  E_ACCESSDENIED. WSL itself works; commands launched outside that sandbox were
+  used for installation and verification.
+- An older distribution entry named Ubuntu remains stuck in Installing state.
+  It was not removed because unregistering a distribution is destructive.
+  Use Ubuntu-24.04 explicitly.
+
+Manual verification
+-------------------
+wsl.exe -d Ubuntu-24.04 -- bash -lc \
+  'XLA_PYTHON_CLIENT_PREALLOCATE=false \
+   /home/zajkowskiwk/.venvs/vsg-lqg-gpu/bin/python -c \
+   "import jax; print(jax.default_backend(), jax.devices())"'

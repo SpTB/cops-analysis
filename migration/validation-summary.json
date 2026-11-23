@@ -1,0 +1,42 @@
+{
+  "date": "2026-11-23",
+  "python_path_tests": {
+    "passed": 66,
+    "subtests_passed": 15
+  },
+  "vl2_batch_tests": {
+    "passed": 96,
+    "skipped": 2,
+    "subtests_passed": 7
+  },
+  "r": {
+    "files_parsed": 20,
+    "path_and_csv_smokes": "passed; 32 copied CSV rows loaded"
+  },
+  "migration": {
+    "copied_files_sha256_verified": 4057,
+    "legacy_sources_sha256_verified": true,
+    "legacy_git_status_unchanged": true
+  },
+  "task_archive": {
+    "sha256_verified": 157
+  },
+  "limitations": [
+    "MATLAB native data exports and empirical fits were not rerun.",
+    "R exploratory analyses need their documented external inputs and packages.",
+    "Existing statsmodels environment is missing formulaic; identical in source."
+  ],
+  "cops_task_matlab": {
+    "passed": 57,
+    "suites": 7,
+    "mode": "hardware-free, MATLAB R2023a outside sandbox",
+    "covers": [
+      "real nine-helper gazeHeat chain",
+      "F9 deferral/frame timing",
+      "test profile",
+      "joint blocks",
+      "sync modes",
+      "hardware bench source isolation"
+    ]
+  }
+}

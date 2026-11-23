@@ -1,0 +1,48 @@
+Plain-Language Summary
+
+The gaze heat maps summarize where gaze was directed during the main movement period of each trial. By default, the analysis used eye samples reconstructed on the eye-time base, kept only samples from stimulus onset to trial end, and restricted the map to gaze samples that fell inside the central texture region. Gaze positions were expressed in visual degrees relative to the fixation point or screen center, with the vertical axis flipped so that positive values point upward. The map was computed on a 2-D grid with 0.25 deg bins, and the raw histogram was smoothed with a Gaussian kernel with a spatial sigma of 0.5 deg.
+
+For each trial, a gaze-density map and a target-density map were computed on the same grid. By default, the target map included all available target positions, but target samples were counted only at times when gaze was on screen. Both maps were normalized as probability densities, and the final displayed value was the log2 ratio of gaze density to target density, using a pseudocount of 1e-6 to avoid division by zero. In this representation, positive values indicate locations that were sampled by gaze more often than expected from target occupancy, whereas negative values indicate locations that were undersampled relative to target occupancy.
+
+The across-day summary pooled data across trials and sessions before the final smoothing and normalization steps. Each included trial was first converted into a per-trial gaze and target histogram on a common 0.25 deg grid. By default, trials marked as pursuit or preblock were excluded from the across-day summary. Before pooling, each trial was rotated so that its reward peak was aligned to the upper-left quadrant, and then the final coordinate frame was rotated an additional 45 degrees counterclockwise for plotting. The pooled histograms were then smoothed with the same 0.5 deg Gaussian kernel, normalized as probability densities, and converted to the same log2(gaze/target) map. Because raw counts were pooled before smoothing and normalization, sessions with more valid samples contributed proportionally more to the final summary rather than each session contributing equally.
+
+When the across-day result was plotted, all groups shared a common diverging color scale by default. The default color limits were set symmetrically around zero using the 99th percentile of the absolute map values across all plotted groups, so positive and negative deviations from target occupancy were displayed on comparable scales. If block-level summaries were requested, trials were divided by trial-in-day count into three default blocks: block 1 for trialDay <= 120, block 2 for 120 < trialDay <= 240, and block 3 for trialDay > 240.
+
+Bullet-Point Summary
+
+- Single-session heat maps used reconstructed gaze samples on the eye-time base.
+- Only samples from stimulus onset to trial end were included by default.
+- Only gaze samples inside the central texture region were included by default.
+- Gaze and target positions were converted to visual degrees relative to fixation or screen center.
+- The vertical axis was flipped so that positive y pointed upward.
+- The 2-D map used bins of 0.25 deg.
+- Spatial smoothing used a Gaussian kernel with sigma = 0.5 deg.
+- A gaze histogram and a target histogram were computed on the same grid.
+- By default, the target map included all target positions, but only when gaze was on screen.
+- Both histograms were normalized as probability densities.
+- The displayed map was the log2 ratio of gaze density to target density.
+- A pseudocount of 1e-6 was added to both maps before taking the ratio.
+- Positive values indicate gaze was concentrated more than expected from target occupancy; negative values indicate the opposite.
+- For the across-day summary, raw per-trial histograms were pooled before smoothing and normalization.
+- Across-day summaries excluded pursuit and preblock trials by default.
+- Before pooling, each trial was rotated so the reward peak pointed to the upper-left quadrant.
+- After that alignment, the coordinate frame was rotated another 45 degrees counterclockwise for plotting.
+- Sessions with more valid gaze samples contributed more strongly because pooling was done at the raw-count level.
+- Block summaries, when used, were split by default into trialDay <= 120, 120 < trialDay <= 240, and trialDay > 240.
+- Across plotted groups, the default color scale was shared and set symmetrically around zero using the 99th percentile of absolute map values.
+
+
+#adj
+- Single-session heat maps used reconstructed gaze samples on the eye-time base (500 Hz).
+- The 2-D map used bins of 0.25 visual deg.
+- Spatial smoothing used a Gaussian kernel with sigma = 0.5 deg.
+- A gaze histogram and a target histogram were computed on the same grid.
+- Both histograms were normalized as probability densities.
+- The displayed map was the log2 ratio of gaze density to target density.
+- A pseudocount of 1e-6 was added to both maps before taking the ratio in order to avoid dividing by 0.
+- Positive values indicate gaze was concentrated more than expected from target occupancy; negative values indicate the opposite.
+- For the across-day summary, raw per-trial histograms were pooled before smoothing and normalization.
+- Before pooling, each trial was rotated so the reward peak pointed to the upper-left quadrant.
+- After that alignment, the coordinate frame was rotated another 45 degrees counterclockwise for plotting.
+- Sessions with more valid gaze samples contributed more strongly because pooling was done at the raw-count level.
+

@@ -1,0 +1,106 @@
+Shared saccade detection defaults (2026-11-16)
+============================================
+
+Default for native-eye Python notebook analyses: REMoDNaV 1.1.2 with its
+published classifier/preprocessing parameters. Explicit historical option:
+detector="legacy" ("manual" and "traditional" aliases also accepted by the
+shared native adapters). No reward/SM3/target labels tune event classification.
+
+Notebook settings
+-----------------
+SACCADE_DETECTOR = "remodnav"
+REMODNAV_SETTINGS = {}
+LEGACY_SACCADE_SETTINGS = {...}  # original notebook's thresholds; legacy only
+
+Change SACCADE_DETECTOR to "legacy" to reproduce the previous detector. Native
+raw backward-difference legacy (system-ID) and the historical smoothed detector
+(pupil/attractor) are retained separately, with their original numerical rules.
+Their settings are NOT interchangeable; each notebook keeps its proper dict.
+Legacy speed/amplitude thresholds do not silently add a 1-degree or .5-degree
+floor to REMoDNaV. Any explicit scientific analysis upper-duration restrictions
+remain separate from event classification and are recorded by their caller.
+
+Direct APIs
+-----------
+systemid_saccades.detect_saccades(time, gaze_N_by_2, valid, detector="remodnav")
+cops_eye.detect_saccades(time, x, y, valid=valid, detector="remodnav")
+
+Both accept remodnav_settings={} and legacy_settings={}. Official settings
+include noise_factor, min_saccade_duration, min_intersaccade_duration,
+savgol_length, pursuit_velthresh, lowpass_cutoff_freq and the other parameters
+in cops_saccades.py. Override only settings being intentionally investigated.
+
+Default REMoDNaV settings include minimum event duration .010s, noise_factor5,
+SG length .019s (9 samples at500Hz), median length .05s, minimum intersaccade
+duration .04s, pursuit threshold2deg/s and lowpass cutoff4Hz. SACC and ISAC are
+saccades; PSO categories are not counted as separate movements.
+
+Native support and endpoint conventions
+--------------------------------------
+cops_saccades.py owns the one shared adapter. It accepts native, approximately
+uniform high-rate samples, never interpolates, and never joins across missing
+gaze, clock discontinuities or trials. Finite runs <.15s remain unclassified;
+events within .02s of segment edges are excluded. Missing support is excluded
+from corresponding initiation-risk denominators, not counted as no-events.
+These segment/guard policies are explicit adapter choices, not new parameters
+fitted to data or exact replication of the original whole-recording procedure.
+
+The package's centered offline filters identify events. Observed endpoint,
+displacement and amplitude remain RAW native samples. Filtered coordinates,
+amplitude and speed are retained as separate classification diagnostics.
+systemid's onset_index/end_index are actual inclusive native endpoints.
+cops_eye preserves its historical velocity-edge start_indices convention for
+consumers using pre=start-1; onset_indices and onset_times give true onsets.
+Package half-open duration is separate from raw first-to-last-sample duration.
+
+The ~30Hz modeling grid is not a substitute for native eye data. Historical
+step-pilot helpers reject modeling-grid detection by default. Use the shared
+native adapter and external-event builder for REMoDNaV, or explicitly choose
+legacy in the historical pilot. They never silently
+fall back to manual detection while claiming to use REMoDNaV. The old 0.2.1
+step-pilot notebook labels/selects legacy explicitly. 0.2.9 empirical mode
+requires external native events; simulated endpoint generation is unchanged.
+
+Coverage and cache safety
+-------------------------
+Native systemId, pupTrans, saccTiming and attractor/gain/latency/variant
+notebooks forward the shared setting. New event tables, prepared data, model
+results and affected caches record detector configuration/signature. Signatures
+include adapter source/schema, method parameters, package/dependency versions,
+support and endpoint policies. The pupil cache schema is bumped, and affected
+notebook caches use detector-specific filenames and compatibility guards.
+Old/unprovenanced or mixed-detector fit/event caches are not silently reused.
+Historical outputs are retained; rerun relevant cells to obtain new results.
+
+Current 2.1 transition-only learner fitting does not detect saccades and is
+unchanged. Synthetic saccade generators, MATLAB acquisition/calibration,
+SM3 state-model equations, frozen artifacts, historical batch snapshots and
+submitted cluster runs were not rewritten. Explicit external events retain
+their own supplied provenance; they are not falsely relabeled REMoDNaV.
+
+Installation and verification
+-----------------------------
+Dependencies added to Windows project .venv and WSL ~/.venvs/vsg-lqg-gpu:
+remodnav1.1.2, statsmodels0.15.0 and patsy1.0.3. NumPy/SciPy/JAX/CUDA were not
+upgraded. New environments: python -m pip install -r requirements-saccades.txt
+Missing dependencies cause an actionable error, never an automatic legacy
+fallback. Restart notebook kernels before using the changed default.
+
+The production adapter exactly reproduced all12,751 eligible REMoDNaV events
+from the frozen 355-trial Nov12Lychee pilot: zero differences in onsets, endpoint
+times, filtered amplitudes or raw amplitudes. Trial5:36 default vs18 raw-legacy
+events; verified in both Windows and WSL. Adapter, cache, notebook-source,
+low-rate guard, legacy and state-conditioning regression tests are included.
+Final Windows integration run:76tests passed plus50subtests (no model refits).
+This is implementation verification, NOT physiological accuracy validation.
+Reward-blind manual annotations are still required to quantify detection error.
+
+Known upstream warnings: REMoDNaV1.1.2 uses deprecated numpy.core and can warn
+when its1000deg/s preprocessing safeguard replaces an over-limit velocity.
+Vendor code is unmodified; detector/dependency versions are recorded for audit.
+
+Pilot methods/results:
+artifacts/remodnav_lychee_20261112_20261116/REPORT.txt
+Migration verification:
+artifacts/remodnav_default_migration_20261116/real_session_parity.json
+Paper: https://doi.org/10.3758/s13428-020-01428-x

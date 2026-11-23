@@ -1,0 +1,341 @@
+KALMAN IDENTIFIABILITY AND PARAMETER-RECOVERY PLAN
+==================================================
+
+Scope
+-----
+
+This plan applies to the positive-event Kalman learner used in the
+single-session VL1/VL2 and across-session VL1/VL2 analyses. The immediate
+motivation is that fitted process noise repeatedly reaches its upper bound.
+The goal is to determine whether this reflects:
+
+1. genuine rapid forgetting/recency weighting;
+2. weak identification or a likelihood ridge;
+3. compensation for another fitted parameter;
+4. compensation for a fixed but misspecified component of the learner; or
+5. overfitting that does not improve held-out prediction.
+
+
+Current model and interpretation
+--------------------------------
+
+The prediction step is:
+
+    P_minus(t) = P(t-1) + q^2 * delta_t * I
+
+where q is kalman_process_sd_deg_sqrt_sec. The observation update uses:
+
+    K(t) = P_minus(t) [P_minus(t) + R(t)]^-1
+
+    R(t) = observation_noise_scale^2 * observation_covariance(t)
+
+Increasing q does not move the center estimate by itself. It broadens the
+belief between reward events and increases the gain assigned to the next
+reward-linked observation. It therefore produces both faster forgetting and
+stronger recency weighting.
+
+At q = 3 deg/sqrt(s), the prediction step adds 3 deg SD per axis after one
+second and approximately 9.5 deg after ten seconds without an update. Because
+the physical reward center is fixed within a block, a large q should initially
+be treated as a phenomenological forgetting parameter rather than literal
+reward-center motion.
+
+
+Potential confounds and trade-offs
+----------------------------------
+
+A. Observation noise
+
+- q increases prior covariance and Kalman gain.
+- observation_noise_scale increases R and decreases Kalman gain.
+- Different q/R combinations can therefore produce similar update gains and
+  belief trajectories, especially when reward intervals cover a narrow range.
+
+B. Behavioral value coefficients
+
+- Larger q broadens the reward belief and generally compresses target-value
+  differences.
+- beta_acquisition_value, beta_loss_value, and switch_guided_scale can amplify
+  the resulting weaker value signal.
+- Recovery must therefore include both learner and behavioral parameters,
+  rather than recovering q and observation noise with the hazard fixed only.
+
+C. Switching cost
+
+- q changes the distribution of directional value advantages.
+- switch_cost_z changes how much advantage is needed before guided switching
+  becomes appreciable.
+- A broad belief plus low cost can resemble a sharper belief plus high cost.
+
+D. Sensory attenuation and geometric controls
+
+- switch_sensory_gamma attenuates guided switching under perceptual
+  uncertainty.
+- Target ambiguity, separation, gaze error, and gaze distance to the
+  alternative can explain the same intervals in which a diffuse reward belief
+  is weakly predictive.
+- A boundary estimate for q may therefore coexist with boundary estimates for
+  switching cost or sensory attenuation.
+
+E. Baseline transition rates
+
+- If large q makes learned values nearly uninformative, acquisition, loss, and
+  switching can be explained primarily by their baseline rates.
+- q must be evaluated jointly with acquisition_rate_per_s, loss_rate_per_s,
+  switch_baseline_rate_per_s, and switch_guided_scale.
+
+F. Fixed observation-model assumptions
+
+- The eligibility time constant determines which tracked locations contribute
+  to a reward-linked observation.
+- The refractory period determines when absence of another reward is ignored.
+- Reward-field width and SM3 sensory covariance determine observation width.
+- Prior width determines early-block uncertainty.
+- Misspecification of any of these fixed quantities may be absorbed by q or
+  observation_noise_scale.
+
+G. Value scaling
+
+- Candidate-specific z-scoring can remove changes in value magnitude produced
+  by q and make learner parameters harder to identify.
+- Primary recovery should use the same fixed ideal-observer scale as the target
+  analysis. Candidate-specific and unscaled values should be sensitivity
+  analyses, not mixed within one recovery result.
+
+H. Positive-event-only learning
+
+- This Kalman learner has no explicit negative-evidence update.
+- Large q may be the model's only way to discount old positive events that no
+  longer predict gaze behavior.
+- If q remains boundary-bound but recovery is otherwise good, compare against
+  a Kalman model with explicit negative/survival evidence rather than simply
+  increasing the upper bound indefinitely.
+
+
+Phase 1: empirical likelihood and held-out profiles
+---------------------------------------------------
+
+Purpose: distinguish a true boundary optimum from a flat or unstable profile
+before running simulations.
+
+1. Freeze the exact folds used in the reported fit.
+2. Evaluate a log-spaced grid such as:
+
+       q:                  0.01, 0.03, 0.1, 0.3, 1, 3, 6, 10
+       observation scale: 0.25, 0.5, 1, 2, 4, 8, 16
+
+3. At each pair, refit all behavioral transition parameters on training data.
+4. Save both training and held-out NLL for every fold and pair.
+5. Plot:
+
+   - two-dimensional q x observation-noise NLL surfaces;
+   - fold-specific and pooled profile NLL for q;
+   - selected q against selected observation noise;
+   - changes in value coefficients, guided-rate scale, switching cost, and
+     sensory attenuation along the q profile;
+   - belief entropy, MAP error, and value-difference SD along the q profile.
+
+Interpretation:
+
+- Held-out NLL continuing to improve beyond q=3 supports extending the bound,
+  but also suggests very rapid forgetting/model mismatch.
+- Flat held-out NLL near the bound indicates weak identification.
+- Training-only improvement indicates overfitting.
+- A diagonal q/R valley indicates their ratio is better identified than either
+  parameter separately.
+
+
+Phase 2: learning-layer recovery with behavioral parameters fixed
+----------------------------------------------------------------
+
+Purpose: verify that the reward histories, target trajectories, and event
+timing contain enough information to distinguish q from observation noise in
+the best-case setting.
+
+1. Reuse real block geometry, reward times, tracking probabilities, and
+   sensory uncertainties.
+2. Generate Kalman beliefs using known q and observation-noise parameters.
+3. Generate transition outcomes using a fixed, known set of joint VL2 hazard
+   parameters.
+4. Recover only q and observation noise while holding the hazard parameters at
+   their generating values.
+5. Use a factorial generating grid, initially:
+
+       q = [0.03, 0.1, 0.3, 1.0, 3.0]
+       observation scale = [0.5, 1.0, 2.0, 4.0, 8.0]
+
+6. Start with 12 repetitions per cell for development; increase to at least 50
+   for the final recovery assessment.
+
+If recovery fails here, the data design itself cannot separate the two Kalman
+parameters reliably and the full model should not report them independently.
+
+
+Phase 3: full joint parameter recovery
+--------------------------------------
+
+Purpose: measure the actual trade-offs introduced by acquisition, loss, and
+switching parameters.
+
+For each simulated dataset:
+
+1. Generate causal Kalman values with known q and observation noise.
+2. Generate N/L/R transitions using the complete competing-risk VL2 model.
+3. Fit the same cross-validated pipeline used for real data, including all 18
+   transition parameters.
+4. Recover at minimum:
+
+   - q;
+   - observation_noise_scale;
+   - beta_acquisition_value;
+   - beta_loss_value;
+   - switch_guided_scale;
+   - switch_cost_z;
+   - switch_sensory_gamma;
+   - acquisition, loss, and switch baseline rates.
+
+Run two observation scenarios:
+
+A. Ideal state observation
+   Use categorical or one-hot transition observations generated directly from
+   the model. This isolates learner/hazard identifiability.
+
+B. HMM-like soft observation
+   Blur generated transitions into soft xi posterior mass using uncertainty
+   calibrated from the empirical SM3 posterior. This tests degradation caused
+   by uncertain state assignment.
+
+
+Phase 4: targeted pairwise trade-off experiments
+------------------------------------------------
+
+For each pair below, vary both generating parameters while fixing the remaining
+parameters to realistic values. Plot recovered-versus-generating values and
+the joint likelihood surface:
+
+1. q x observation_noise_scale;
+2. q x switch_guided_scale;
+3. q x switch_cost_z;
+4. q x switch_sensory_gamma;
+5. q x beta_acquisition_value;
+6. q x beta_loss_value;
+7. q x baseline switch rate.
+
+For each pair, quantify whether errors are negatively or positively correlated.
+A strong recovery-error correlation identifies the direction of compensation.
+
+
+Phase 5: fixed-assumption sensitivity
+-------------------------------------
+
+Generate data under one setting and fit it under deliberately misspecified
+settings for:
+
+- eligibility time constant;
+- refractory period;
+- reward-field width;
+- sensory covariance scale;
+- prior SD;
+- value-scaling convention.
+
+The key outcome is the induced bias in q and observation noise. This directly
+tests whether high q is compensating for assumptions that are currently fixed.
+
+
+Recovery metrics
+----------------
+
+Report separately for every parameter and generating condition:
+
+- median and mean recovered value;
+- signed bias and absolute error;
+- RMSE;
+- Spearman and Pearson generating/recovered correlation;
+- boundary-hit rate;
+- optimizer convergence rate;
+- fold-to-fold SD;
+- 50% and 95% profile-likelihood interval coverage, when available;
+- held-out NLL difference from the generating model;
+- probability of correctly ranking two generating q values.
+
+For positive scale parameters, compute bias and error in log space as well as
+the original units.
+
+
+Required figures
+----------------
+
+1. Recovered versus generating q, colored by observation noise.
+2. Recovered versus generating observation noise, colored by q.
+3. q/observation-noise recovery-error correlation plot.
+4. Median two-dimensional likelihood surface for each generating pair.
+5. Boundary-hit heatmap over the generating grid.
+6. Recovery plots for value coefficients, guided scale, cost, and sensory
+   attenuation versus generating q.
+7. Held-out NLL regret relative to the generating parameters.
+8. Belief trajectories for representative correctly and incorrectly recovered
+   simulations.
+
+
+Decision criteria
+-----------------
+
+Treat q as independently interpretable only if:
+
+- generating/recovered rank correlation is at least approximately 0.7 over a
+  behaviorally relevant range;
+- median bias is small relative to that range;
+- boundary-hit rate is low for interior generating values;
+- q remains recoverable when observation noise and transition parameters are
+  free;
+- conclusions are stable across ideal and HMM-like soft observations; and
+- held-out data distinguish the selected q from substantially smaller values.
+
+If only a q/R ridge is recoverable, report an effective adaptation or Kalman-
+gain measure rather than separate q and observation noise.
+
+If q is recoverable only with the hazard fixed, avoid interpreting it from the
+fully joint behavioral model.
+
+If empirical fits prefer extreme q but simulations recover moderate q well,
+interpret the boundary as evidence of model mismatch or omitted learning
+structure, not generic non-identifiability.
+
+
+Implementation sequence
+-----------------------
+
+1. Add a reusable function that evaluates fold-specific training and held-out
+   NLL on a supplied q/observation-noise grid while refitting the transition
+   parameters.
+2. Add empirical profile plots to 0.2.1 and 0.2.4.
+3. Implement a simulator using real session timing and geometry plus known VL2
+   parameters.
+4. Implement Phase 2 recovery first; stop if best-case recovery fails.
+5. Add full joint recovery and HMM-like soft observations.
+6. Add fixed-assumption sensitivity only after the basic recovery machinery is
+   validated.
+
+
+Computational strategy
+----------------------
+
+- Cache prepared Kalman observations and transition geometry.
+- Cache candidate belief values by session and parameter pair.
+- Parallelize simulation repetitions or sessions, but not folds and sessions
+  simultaneously.
+- Use a coarse q/R grid to locate likelihood regions, followed by local
+  block-coordinate refinement.
+- Keep random seeds, folds, and simulated outcomes fixed when comparing model
+  variants.
+- Save the full evaluation trace so flat profiles and boundary behavior can be
+  diagnosed without rerunning fits.
+
+
+Immediate next analysis
+-----------------------
+
+Run Phase 1 on the current across-session VL2 fit before changing the process-
+noise bound. This is the fastest way to determine whether the upper-bound
+estimate represents held-out improvement, a flat ridge, or training-only
+overfit.

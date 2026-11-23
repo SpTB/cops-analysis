@@ -1,0 +1,238 @@
+Two-Target V1 Scaffold: Testing Tutorial
+
+Purpose
+
+This tutorial explains how to test the current two-target scaffold before the EM fitter is implemented.
+
+At this stage, the following pieces exist:
+
+- `lqg/tracking/two_target.py`
+- `lqg/infer/hmm.py`
+- `lqg/infer/two_target_em.py`
+- `tests/two_target_test.py`
+
+What is implemented now
+
+- steady-state gain helper
+- minimal per-target tracking recursion
+- Gaussian emission log likelihood
+- emission builder for two targets
+- 2-state HMM forward-backward in log space
+- parameter/result dataclasses for the future EM model
+- trial-axis helper
+
+What is not implemented yet
+
+- actual two-target E-step
+- M-step updates
+- full `fit_two_target_em(...)`
+
+So the correct expectation right now is:
+
+- helper math should run
+- HMM normalization should work
+- the fitter should raise `NotImplementedError`
+
+
+1. Environment requirements
+
+You need a Python environment with the dependencies used by this repo. For the current scaffold tests, the important ones are:
+
+- `python3`
+- `jax`
+- `pytest`
+
+The repo already declares `jax` in `pyproject.toml`. `pytest` is listed in the test dependency group.
+
+If you are using a virtual environment from the repo root, a typical setup is:
+
+```bash
+python3 -m venv env
+source env/bin/activate
+python3 -m pip install -e .
+python3 -m pip install pytest
+```
+
+If you manage dependencies some other way, that is fine too. The key point is that `python3 -c "import jax"` and `python3 -m pytest --version` should both work.
+
+
+2. Files to inspect first
+
+Before running tests, look at these files:
+
+- [lqg/tracking/two_target.py](/home/vpixx/vsgui/vsg/cops_analysis/lqg-main/lqg/tracking/two_target.py:1)
+- [lqg/infer/hmm.py](/home/vpixx/vsgui/vsg/cops_analysis/lqg-main/lqg/infer/hmm.py:1)
+- [lqg/infer/two_target_em.py](/home/vpixx/vsgui/vsg/cops_analysis/lqg-main/lqg/infer/two_target_em.py:1)
+- [tests/two_target_test.py](/home/vpixx/vsgui/vsg/cops_analysis/lqg-main/tests/two_target_test.py:1)
+
+That will make the test output easier to interpret.
+
+
+3. What the test file covers
+
+The current test file checks the following:
+
+- `steady_state_gain(...)` returns a value in `(0, 1)`
+- `run_target_filter(...)` returns the expected `(T, D)` shape
+- `emission_loglik(...)` returns one log likelihood per time step
+- `build_emission_logliks(...)` returns `(mu1, mu2, ell)` with the expected shapes
+- `transition_matrix(...)` rows sum to one
+- `initial_probs(...)` sums to one
+- `forward_backward(...)` returns correctly shaped `gamma` and `xi`
+- `gamma` normalizes across states at each time step
+- `xi` normalizes across transitions at each time step
+- `_ensure_trial_axis(...)` promotes `(T, D)` to `(1, T, D)`
+- `fit_two_target_em(...)` is intentionally unimplemented and should raise `NotImplementedError`
+
+This means the test file is mostly a scaffold/sanity suite, not a model-validation suite.
+
+
+4. Run the test file
+
+From the repo root:
+
+```bash
+cd /home/vpixx/vsgui/vsg/cops_analysis/lqg-main
+python3 -m pytest tests/two_target_test.py
+```
+
+If everything in the scaffold is wired correctly, you should see all tests pass.
+
+
+5. Run a smaller subset while iterating
+
+If you only want to test the new HMM implementation:
+
+```bash
+cd /home/vpixx/vsgui/vsg/cops_analysis/lqg-main
+python3 -m pytest tests/two_target_test.py -k forward_backward
+```
+
+If you only want to test the tracking helper functions:
+
+```bash
+cd /home/vpixx/vsgui/vsg/cops_analysis/lqg-main
+python3 -m pytest tests/two_target_test.py -k "target_filter or emission or gain"
+```
+
+If you only want to confirm the EM entry point is still intentionally blocked:
+
+```bash
+cd /home/vpixx/vsgui/vsg/cops_analysis/lqg-main
+python3 -m pytest tests/two_target_test.py -k unimplemented
+```
+
+
+6. Quick manual smoke check without pytest
+
+If you want a minimal direct check from the shell:
+
+```bash
+cd /home/vpixx/vsgui/vsg/cops_analysis/lqg-main
+python3
+```
+
+Then run:
+
+```python
+import jax.numpy as jnp
+
+from lqg.tracking.two_target import build_emission_logliks
+from lqg.infer.hmm import initial_probs, transition_matrix, forward_backward
+from lqg.infer.two_target_em import fit_two_target_em
+
+x1 = jnp.zeros((5, 2))
+x2 = jnp.ones((5, 2))
+cursor = jnp.zeros((5, 2))
+
+mu1, mu2, ell = build_emission_logliks(x1, x2, cursor, R1=5.0, R2=8.0, sigma_motor=2.0)
+print(mu1.shape, mu2.shape, ell.shape)
+
+gamma, xi, loglik = forward_backward(
+    ell,
+    jnp.log(initial_probs(0.5)),
+    jnp.log(transition_matrix(0.1)),
+)
+print(gamma.shape, xi.shape, loglik)
+print(gamma.sum(axis=1))
+
+try:
+    fit_two_target_em(x1, x2, cursor)
+except NotImplementedError:
+    print("fit_two_target_em: correctly unimplemented")
+```
+
+Expected behavior:
+
+- `mu1.shape` and `mu2.shape` should be `(5, 2)`
+- `ell.shape` should be `(5, 2)`
+- `gamma.shape` should be `(5, 2)`
+- `xi.shape` should be `(4, 2, 2)`
+- `gamma.sum(axis=1)` should be very close to all ones
+- `fit_two_target_em(...)` should print that it is correctly unimplemented
+
+
+7. What failures mean
+
+If `python3 -m pytest` fails with:
+
+- `No module named pytest`
+  - install `pytest`
+
+- `No module named jax`
+  - install the repo dependencies, or at minimum `jax`
+
+- import errors for `lqg`
+  - run from the repo root
+  - or install the package in editable mode: `python3 -m pip install -e .`
+
+- failures in `forward_backward(...)` normalization tests
+  - inspect [lqg/infer/hmm.py](/home/vpixx/vsgui/vsg/cops_analysis/lqg-main/lqg/infer/hmm.py:1)
+  - especially shape handling and normalization of `gamma` and `xi`
+
+- failures in the unimplemented fitter test
+  - that usually means the function no longer raises `NotImplementedError`
+  - if you begin step 2, update or replace that test
+
+
+8. How to interpret passing tests at this stage
+
+If the current test file passes, it means:
+
+- the new modules import correctly
+- the new helpers have the intended interfaces
+- the HMM implementation is shape-consistent and normalized
+- the future EM entry point is present and clearly marked as not yet implemented
+
+It does not mean:
+
+- the two-target model is fit-ready
+- the EM algorithm works
+- parameters are recoverable
+- the model matches real tracking data
+
+Those will be tested after step 2.
+
+
+9. Recommended test workflow for the next phase
+
+Once the E-step and partial M-step are added, update the tests in this order:
+
+1. Replace the `NotImplementedError` expectation for `_e_step_trial(...)`
+2. Add a one-iteration EM smoke test
+3. Add a monotonic log-likelihood test
+4. Add a synthetic target-assignment sanity test
+5. Add parameter-recovery tests last
+
+That order keeps failures local and easier to debug.
+
+
+10. Current status summary
+
+Right now the scaffold is in the correct state if:
+
+- helper functions run
+- HMM posterior outputs normalize
+- EM fitting is not yet available
+
+That is the baseline you want before implementing step 2.

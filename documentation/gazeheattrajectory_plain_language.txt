@@ -1,0 +1,46 @@
+Plain-Language Summary
+
+This analysis tracked how the location of the gaze-heat peak changed over time across trials. The trajectory was built from overlapping rolling windows of trials, using 20-trial windows stepped forward by 5 trials at a time. For each window, a gaze heat map was recomputed using the same basic gaze-heat settings as the single-session heat maps: eye-time reconstruction, samples restricted to the post-stimulus period, inclusion of gaze samples only within the central texture region, a 0.25 deg spatial grid, Gaussian smoothing with sigma = 0.5 deg, and probability-density normalization. Target occupancy was estimated on the same grid, and because this description assumes `peakField = 'density'`, the trajectory peak was defined from the target-normalized map rather than from raw gaze density alone. With the current defaults, that target-normalized map is the log2 ratio of gaze density to target density, computed with a pseudocount of 1e-6.
+
+Within each trial window, the reward center and reward-boundary circles were taken from the corresponding heat-map output, and the peak location was summarized from the window map. The peak was not defined as the single highest pixel alone. Instead, the code found the maximum map value, then identified all bins whose value was at least 85% of the way from the map minimum to the map maximum (`peakFrac = 0.85`). The x and y position of the trajectory point were then computed as the weighted centroid of that high-value region, so the reported peak location reflected the center of the densest part of the map rather than a single noisy bin. For each window, the analysis also measured the distance from this peak to the reward center, the mean and median distance of gaze samples from the reward center, the reward-boundary radii, and the fraction of gaze samples that fell within the 1 SD, 2 SD, and 3 SD reward radii.
+
+By default, the trajectory analysis itself did not rotate the coordinate system: both reward alignment to the upper-left quadrant and the additional 45 degree plotting rotation were off unless explicitly enabled. In the plotting function, the left panel showed the sequence of peak positions across windows, with marker color indicating the center trial of each window. The right panel summarized distance to the reward center across windows. By default, that distance panel showed both the distance from the density peak to the reward center and the distance from the median gaze position to the reward center, and it also overlaid the fraction of gaze samples lying within the 1 SD reward boundary.
+
+For the across-day summary, session files were filtered in the same way as the across-day heat-map summary, including exclusion of pursuit and preblock trials by default. A trajectory analysis was then run separately within each included session or session-block subset, and the resulting window summaries were concatenated across days. Each window was assigned a `trialDay` coordinate so windows from different files could be placed on a common across-day axis. To produce the aggregate trajectory, valid windows were grouped into bins along that across-day axis, with bin width equal by default to the step size of the rolling windows (5 trials). Within each across-day bin, summary statistics such as peak position, reward position, peak value, distance-to-reward measures, and fraction-within-boundary measures were averaged across contributing windows (`aggregationStatistic = 'mean'`). The aggregate output therefore describes how the rolling density peak changed across the experiment as a whole, while still preserving the per-window summaries from the original session-level analyses.
+
+Bullet-Point Summary
+
+- The trajectory was computed from overlapping rolling trial windows.
+- The default rolling window used 20 trials and advanced in steps of 5 trials.
+- For each window, a new gaze heat map was computed rather than reusing a single global map.
+- The heat map used eye-time reconstruction, post-stimulus samples only, and gaze samples restricted to the central texture region.
+- The spatial grid used 0.25 deg bins.
+- Spatial smoothing used a Gaussian kernel with sigma = 0.5 deg.
+- Both gaze and target maps were normalized as probability densities.
+- Assuming `peakField = 'density'`, the trajectory peak was taken from the target-normalized map rather than from raw gaze density.
+- With the current defaults, that target-normalized map was `log2(gaze density / target density)`.
+- A pseudocount of 1e-6 was added before taking that ratio.
+- The peak location was defined from the top part of the map, not just the single highest bin.
+- Specifically, all bins at or above the `peakFrac = 0.85` threshold were selected.
+- The reported peak x and y position were the weighted centroid of those selected high-value bins.
+- For each window, the analysis also stored the peak value, peak distance to reward center, mean and median gaze distance to reward center, and the fractions of gaze samples within the 1 SD, 2 SD, and 3 SD reward radii.
+- By default, the trajectory analysis did not rotate coordinates to align reward locations and did not apply the extra 45 degree plot rotation.
+- In the plotting function, the left panel showed the sequence of peak positions across windows.
+- The color of each point in that trajectory panel indicated the center trial of the window.
+- By default, the right panel showed both density-peak distance to reward and median-gaze distance to reward.
+- The right panel also overlaid the fraction of gaze samples within the 1 SD reward boundary.
+- For the across-day summary, pursuit and preblock trials were excluded by default.
+- A separate rolling-window trajectory was computed for each included session or block.
+- Windows from different files were placed on a common across-day axis using `trialDay`.
+- Across-day aggregation used bins whose default width matched the rolling step size, which was 5 trials.
+- Within each across-day bin, trajectory quantities were averaged across valid windows.
+
+
+
+Short bullets
+
+- The trajectory was computed from overlapping rolling trial windows.
+- The default rolling window used 20 trials and advanced in steps of 5 trials for single-day analysis, and 50 trials in 25-trial steps for aggregate, across-day analysis.
+- The trajectory peak was taken from the target-normalized map(see: Gaze Density Heatmaps).
+
+- The peak location was defined as the weighted centroid across bins.

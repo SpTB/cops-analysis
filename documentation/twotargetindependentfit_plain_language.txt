@@ -1,0 +1,55 @@
+Plain-Language Summary
+
+This notebook fit a two-target independent-output tracking model to exported CoPs gaze and target data. The export contained 180 trials, each with target 1 position, target 2 position, gaze position, and a validity mask over time. Positions were converted from pixels to visual degrees using the export geometry metadata, with the screen center at [960, 540] px and a conversion factor of 0.019125862 deg/px. The model used the two target trajectories and the gaze trajectory over the post-go interval, scoring only samples where gaze and both target positions were finite and marked valid.
+
+The model assumed that gaze could be explained at each time point by one of two latent target states: attending/tracking target 1 or attending/tracking target 2. For each target, an independent filtered target estimate was updated through time using a steady-state Kalman-style gain, K. The gain was determined by the target-motion variance Q and the fitted sensory/estimation noise R. Q was not fit directly; it was estimated from the observed target-step variance and was 0.2606 deg^2 for the full dataset. For a given target state, gaze was modeled as a 2-D Gaussian around that target's filtered estimate, with isotropic motor/output noise sigma_motor.
+
+The hidden target state was inferred with a two-state HMM. The prior probability of starting on target 1 was fixed at 0.5. The probability of switching targets was also fixed rather than fit: the export step size was 0.1 s, and the intended mean switch time was 2.0 s, giving p_switch = 0.05 per exported step. Missing gaze samples did not add emission evidence, but the HMM transition prior still propagated through those gaps over the observation interval.
+
+The main fit optimized only two free parameters: R and sigma_motor. For each candidate pair of values, the notebook computed the filtered estimate for each target, computed the Gaussian emission likelihood of the observed gaze under each target state, ran the HMM forward likelihood across each trial's observation interval, summed the log likelihoods across trials, and minimized the negative log likelihood per scored observation. The optimization was performed in log-parameter space using L-BFGS-B, with bounds R from 1e-5 to 1e6 and sigma_motor from 1e-3 to 50. The optimizer was started from three initial parameter pairs and the best solution was retained.
+
+The inherited reference parameters were R = 159.092 and sigma_motor = 2.910. With the fixed switch prior, the fitted full-dataset model converged successfully to R = 68.662 and sigma_motor = 2.391, giving K = 0.0597 and a negative log likelihood of 4.690 per observation. This improved on the inherited fixed-parameter reference, which had K = 0.0397 and a negative log likelihood of 4.768 per observation.
+
+The notebook also checked the fit in two additional ways. First, it fit separate models for each background-noise and target-visibility condition using a coarse grid over R and sigma_motor, then compared each condition-specific fit with the global fitted model. Second, it ran 5-fold trial-level cross-validation using random seed 13. In cross-validation, each fold fit R and sigma_motor on training trials using a 5 x 5 grid, then evaluated the selected parameters on held-out trials. The weighted held-out negative log likelihood was 4.736 per observation, compared with 4.768 for the inherited reference parameters, giving a held-out improvement of -0.033 NLL/observation. The notebook also reported a proxy accuracy measure based on whether the HMM's more likely target matched the target physically closer to gaze; this is a diagnostic check, not a true ground-truth attentional label.
+
+Bullet-Point Summary
+
+- The notebook fit a two-target independent-output HMM to exported CoPs data.
+- The data contained 180 trials with target 1 position, target 2 position, gaze position, and a validity mask.
+- Positions were converted from pixels to visual degrees using deg_per_px = 0.019125862 and center_px = [960, 540].
+- Only valid samples with finite gaze and finite positions for both targets were scored.
+- The latent state had two possibilities: target 1 or target 2.
+- The initial probability of target 1 was fixed at 0.5.
+- The target-switch probability was fixed, not fit.
+- The export step was 0.1 s and the assumed mean switch time was 2.0 s, giving p_switch = 0.05 per step.
+- Q was estimated from observed target-step variance rather than fit directly.
+- The full-dataset estimate of Q was 0.2606 deg^2.
+- Each target had its own filtered estimate updated through time with a steady-state gain K.
+- K was determined by Q and the candidate value of R.
+- Gaze was modeled as a 2-D Gaussian around the filtered estimate for whichever target state was active.
+- The emission noise was isotropic, with variance sigma_motor^2.
+- The main fit optimized only R and sigma_motor.
+- For each candidate R and sigma_motor, the notebook computed target-filter means, Gaussian emission likelihoods, and the HMM forward likelihood.
+- The objective was negative log likelihood per scored observation.
+- Missing gaze samples contributed no emission evidence, but HMM state probabilities continued to propagate through those gaps.
+- Optimization used scipy's L-BFGS-B algorithm in log-parameter space.
+- R was bounded from 1e-5 to 1e6.
+- sigma_motor was bounded from 1e-3 to 50.
+- The optimizer was run from three starting pairs: the inherited independent parameters, [max(Q * 100, 1e-4), 2.5], and [1000, 5].
+- The inherited reference parameters were R = 159.092 and sigma_motor = 2.910.
+- The fitted full-dataset parameters were R = 68.662 and sigma_motor = 2.391.
+- The fitted model had K = 0.0597 and NLL/observation = 4.690.
+- The inherited reference model had K = 0.0397 and NLL/observation = 4.768.
+- Condition-wise fits were also run by background-noise and target-visibility condition using a 5 x 5 grid.
+- Trial-level cross-validation used 5 folds with random seed 13.
+- The cross-validation grid used R values from 25 to 250 and sigma_motor values from 1.6 to 4.5, both geometrically spaced with 5 values.
+- In cross-validation, parameters were selected on training trials and evaluated on held-out trials.
+- Weighted held-out NLL/observation was 4.736 for the fitted grid models.
+- Weighted held-out NLL/observation was 4.768 for the inherited reference parameters.
+- The held-out fitted-minus-reference difference was -0.033 NLL/observation.
+- The notebook also computed HMM confidence and a proxy accuracy based on whether the inferred target matched the physically closer target to gaze.
+- That proxy accuracy was used as a sanity check, not as true target-attention ground truth.
+
+Very Short Simple Description
+
+The model was fit by asking, at each moment in time, whether the observed gaze was better explained by tracking target 1 or target 2. The free parameters that were fit were `R` and `sigma_motor`; `Q` was estimated from the target trajectories and `p_switch` was fixed in advance from the assumed switching timescale. For any proposed parameter values, the notebook generated predicted gaze distributions for both targets, combined them with a hidden-state model that allowed switching between targets over time, and measured how likely the observed gaze data were under that model. It also ran 5-fold cross-validation, where trials were split into training and held-out sets, `R` and `sigma_motor` were selected on the training trials using a small grid search, and the resulting fit was then evaluated on the held-out trials.

@@ -1,0 +1,12 @@
+{
+  "files_verified": 4057,
+  "source_bytes": 18248846135,
+  "sources_verified": true,
+  "source_git_status_unchanged": {
+    "vsg": true,
+    "cops": true
+  },
+  "portability_changes": 33,
+  "failures": [],
+  "seconds": 55.7
+}

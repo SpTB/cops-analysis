@@ -1,0 +1,22 @@
+Plain-Language Summary
+
+In this analysis, we asked how closely eye movements followed target movements over time. For each usable trial, we focused on the main movement period after stimulus onset and divided the data into short continuous stretches in which both the target position and the gaze signal were available. Before computing the correlations, the gaze traces were cleaned by interpolating brief blink-related dropouts up to 0.15 s long and applying low-pass filtering at 2 Hz to reduce high-frequency noise.
+
+We then converted both gaze position and target position into velocity, so the analysis captured how changes in eye movement related to changes in target movement rather than comparing raw positions. The analysis was performed on the target-step time base, using target lags from -0.5 s to 2.5 s, and the target-step clock was shifted 50 ms earlier relative to stimulus onset. Within each target step, gaze was represented by the first valid gaze sample. In trials with two possible targets, the analysis used whichever target was being tracked more closely within each continuous stretch.
+
+The final correlograms were built by combining information across all valid stretches, with longer and better-supported stretches contributing more strongly than shorter ones. The two-dimensional version of the analysis summarized how well the full gaze-velocity vector matched the target-velocity vector at each lag, providing a single measure of tracking alignment over time. When results were combined across sessions, the session-level contributions were pooled so that the overall estimate reflected the full set of valid data rather than a simple average of session means.
+
+Bullet-Point Summary
+
+- Trials marked as pursuit or preblock were excluded unless those trial types were explicitly requested.
+- The analysis used the post-stimulus movement period and divided each trial into continuous valid stretches with available gaze and target data.
+- Brief blink-related gaps up to 0.15 s were interpolated, and gaze was low-pass filtered at 2 Hz.
+- The analysis was performed on the target-step time base rather than directly on the raw eye-sample time base.
+- The reconstructed target-step timing was shifted 50 ms earlier relative to stimulus onset.
+- Within each target step, gaze was represented by the first valid gaze sample.
+- Gaze position and target position were converted to velocity before correlation was computed.
+- Correlations were evaluated across lags from -0.5 s to 2.5 s to measure whether gaze led, lagged, or coincided with target motion.
+- In two-target trials, the target that was tracked more closely was chosen separately within each continuous stretch.
+- Valid stretches were pooled with greater weight for stretches contributing more valid velocity samples.
+- The two-dimensional measure summarized alignment between gaze-velocity and target-velocity vectors at each lag.
+- Across sessions, results were pooled so the final estimate reflected all valid data together rather than a simple average of session means.

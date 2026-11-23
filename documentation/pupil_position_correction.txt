@@ -1,0 +1,69 @@
+PUPIL POSITION CORRECTION — HIGH-LEVEL OVERVIEW
+
+Purpose
+-------
+Measured pupil size can vary with gaze position because of camera angle and
+pupil foreshortening. The correction estimates this measurement artifact from
+EyeCal sessions and removes it from experimental pupil samples.
+
+Calibration data
+----------------
+fitPupilPositionBias finds the animal's EyeCal files for the selected day.
+For each calibration fixation, it takes the median pupil value from the stable
+final 200 ms (omitting the final 20 ms) and uses the known calibration-target
+position. Missing/blink-like samples are excluded. The right and left eyes are
+fit separately.
+
+Spatial model
+-------------
+Pupil size is modeled as a quadratic function of horizontal and vertical gaze
+position in visual degrees:
+
+    pupil = file intercept + x + y + x^2 + y^2 + x*y + error
+
+Each EyeCal file has its own intercept, allowing baseline pupil size to differ
+between calibration sessions. The spatial coefficients are shared across the
+day. Large fixation-level residual outliers are removed iteratively.
+
+Correction
+----------
+For every experimental sample, applyPupilPositionBias reconstructs actual gaze
+position and predicts its position-dependent pupil bias relative to screen
+center. This predicted bias is subtracted separately from each raw pupil
+channel before the eyes are combined, pupil is normalized, or event baselines
+are calculated:
+
+    corrected pupil = raw pupil - [prediction(x,y) - prediction(0,0)]
+
+Missing pupil samples remain missing. Correction metadata is stored in
+ex.pupilPositionCorrection.
+
+Usage
+-----
+Manual:
+
+    cal = fitPupilPositionBias('ka', 'Jul19');
+    [exCorrected, report] = applyPupilPositionBias(ex, cal);
+
+Automatic in transition analyses:
+
+    opts.posCorrected = true;
+    out = pupilHmmTransitions(ex, opts);
+
+    days = pupilHmmTransitionsDays('ka', 'Jun02', 'Jul12', opts);
+
+Units and interpretation
+------------------------
+The acquisition files do not provide a conversion to physical pupil diameter
+in millimeters. Correction is therefore performed internally in raw pupil
+acquisition units. The default calibration plot expresses predicted bias in
+robust calibration-SD units; this is a standardized effect size, not a physical
+pupil-size unit.
+
+Limitations
+-----------
+The method assumes an additive, stable quadratic spatial artifact. By default,
+multiple EyeCal files from one day contribute separate intercepts but share one
+spatial surface; they are not automatically matched one-to-one to experimental
+blocks. Calibration coverage and post-correction residual plots should be
+checked before interpreting corrected pupil effects.

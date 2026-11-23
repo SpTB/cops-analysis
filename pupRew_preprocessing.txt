@@ -1,0 +1,23 @@
+pupRew reward-locked pupil preprocessing
+=========================================
+
+1. Reward releases are read from ex.Trials(k).times.reward.
+2. For each trial, pupRew tests both an already-relative interpretation and
+   an absolute-clock interpretation (reward time minus TrialStart). It selects
+   the interpretation that places more events within reconstructed eye time.
+3. Right and left pupil channels are Eye.v(3,:) and Eye.v(6,:), respectively.
+4. Each eye is robustly centered and scaled over the selected session trials
+   using the median and MAD. Valid analog pupil values may be negative.
+5. Robust outliers are removed, invalid periods receive blink padding, short
+   gaps are interpolated, and the trace is smoothed. Available eyes are then
+   averaged.
+6. Epochs default to -1.5 through +3.0 seconds around reward release.
+7. The default baseline is -1.5 through -1.0 seconds. Set
+   opts.baselineWindowSec=[] to disable event-wise baseline subtraction while
+   retaining session-eye robust z-scoring.
+8. Events with insufficient baseline or total epoch coverage are excluded.
+   Events closer than opts.minRewardSeparationSec are also excluded by
+   default to limit overlap between reward-evoked responses.
+9. out.events contains one row per retained reward. out.traces contains the
+   corresponding combined and single-eye epochs. out.summary contains the
+   overall early, late, peak, and trough pupil response means.

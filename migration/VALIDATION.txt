@@ -1,0 +1,47 @@
+Validation of standalone analysis extraction (2026-11-23)
+
+Python, using the new independent lqg-main/.venv:
+- Path/export/notebook/system-ID suite: 66 tests + 15 subtests passed.
+- Complete vl2_batch suite: 96 tests + 7 subtests passed; 2 skipped.
+- JAX CPU and NumPyro imports succeeded; lqg resolves inside this checkout.
+- Console launchers regenerated successfully.
+
+R 4.6.0:
+- All 20 R sources parsed.
+- Default/override/missing external model-root checks passed.
+- Copied behavioral CSV loader read 32 rows; nested output creation passed.
+
+Migration integrity:
+- 4,057 copied files and original legacy source files verified with SHA256.
+- vsg and cops Git status exactly matched the recorded baseline.
+- 33 copied files have documented path/startup/test/documentation fixes.
+- Six shared MATLAB utility implementations match their original hashes.
+- Frozen scientific runtimes, studies, bundles and saved artifacts unchanged.
+- Exact original task-side analysis variants are preserved under ignored local/.
+
+The statistical R scripts, native MATLAB exports and empirical fitting were
+not rerun. No cluster commands, submissions or network raw-data writes occurred.
+The inherited missing formulaic dependency is documented separately in
+python-environment-notes.txt. This extraction preserves scientific packages.
+
+To repeat the focused Python checks from the repository root in PowerShell:
+
+$taskPython = '.\lqg-main\.venv\Scripts\python.exe'
+& $taskPython -B -m pytest -q -p no:cacheprovider lqg-main/notebooks/test_cops_paths.py lqg-main/notebooks/test_cops_paths_notebooks.py lqg-main/notebooks/test_sessionio_exports.py lqg-main/notebooks/test_cops_matlab.py lqg-main/notebooks/test_systemid_data.py lqg-main/notebooks/test_rewlearn_export_path.py
+$env:JAX_PLATFORMS = 'cpu'
+$env:JAX_ENABLE_X64 = 'true'
+& $taskPython -B -m pytest -q -p no:cacheprovider lqg-main/notebooks/vl2_batch/tests
+
+Copied-file integrity check:
+& $taskPython -B tools/verify_migration.py
+Add --verify-sources while the unmodified original vsg and cops folders exist.
+
+Task cleanup regression checks (MATLAB R2023a, hardware-free):
+- 57 tests passed across seven suites: local task helpers/real gazeHeat,
+  frame timing/F9, test profile, joint blocks, sync, sync options and bench.
+- MATLAB startup required running outside the sandbox.
+- The benchmark test needs the existing c825eb7~1 Git reference; its original
+  source objects were supplied to the isolated stage for testing.
+- The new path-resolution assertion was made compatible with R2023a.
+- All nine retained runtime helper files match original task bytes.
+- Reviewed cleanup patch applies cleanly to the actual task repository.

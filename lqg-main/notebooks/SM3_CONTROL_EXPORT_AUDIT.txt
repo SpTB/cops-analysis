@@ -1,0 +1,62 @@
+SM3 CONTROL-EXPORT AUDIT -- 2026-10-28
+
+Conclusion
+There is no evidence that omitting two-target no-background control states was
+an intended modeling choice. The deliberate scientific change was fitting one
+velocity-sensitivity beta shared across blocks (random_cv shared-beta-v2),
+instead of separate block slopes. That newer background model must be retained.
+
+Historical evidence
+- Historical v02/v03 artifacts have no no_background key. Their stored file
+  timestamps are August 5/6. Commit 9e4f54f (September 14) introduced explicit
+  no_background_result support and CSV concatenation in the SM3 saver.
+- The batch skip-existing path augmented only canonical unversioned files.
+  Newer-looking versioned files were left without the separate control result.
+- Shared discovery uses prediction-CSV modification time, not model schema or
+  coverage, and selected those incomplete versioned files on 12 animal/dates.
+- Across selected exports: exp1 Lychee 5/17 dates and Kaki 7/18 dates lack
+  controls. All 12 have an older canonical isolated control result. The three
+  saved reward-switch animal/date exports contain controls.
+
+Additional loss paths corrected
+- Manual re-export/save without no_background_result could omit existing controls.
+- Legacy derived-column reconstruction called the background-only serializer,
+  dropping controls even when the saved artifact contained them.
+- Old isolated control CSV rows omitted sensory SD, fitted latency, switch
+  probabilities and full pairwise state posteriors needed for empirical VL2.
+
+Repair policy
+Reuse ONLY existing isolated no-background fits, without refitting anything.
+Require matching animal/date/hard threshold, independent fit/calibration/source
+payload, fixed one-target sensory calibration, and nontracking geometry.
+Permit only absent-versus-True optimize_independent bookkeeping differences.
+The newer random_cv estimates are not replaced: they genuinely differ from the
+canonical background model. Record donor path/hash, write a NEW complete paired
+version, and retain all original files. Validate background keys and tracking
+probabilities against the selected newer CSV before publishing the new version.
+
+Coverage limitation
+This restores exported states for usable fitted controls, not excluded trials.
+July 29 Lychee controls cover all 10 two-target controls in physical file 1,
+but only 7/10 in file 2; three were excluded upstream. Genuine missing history
+must remain explicit rather than being filled with invented tracking states.
+
+Completed restoration and validation
+- Wrote new _v04 fit/CSV pairs for the 12 default-selected incomplete exports,
+  plus Lychee June 12 (selected by the version-number-based system-ID loader).
+  All original files remain intact; no model parameters were refitted.
+- All 12 default-selected background fit payloads are hash-identical to their
+  selected v03 sources; isolated controls are hash-identical to their donors.
+  Control prediction keys/marginals are preserved to numerical precision.
+- Real Lychee July 29 physical session 1 now loads v04 and passes strict history
+  preparation with no uncovered reward-bearing trials (54,548 scored intervals).
+- Single-target gating censors 122 invalid/off-screen gaze steps in that session;
+  those censored intervals contain no reward releases. No fitting was run.
+
+Single-target policy (separate user-approved change)
+For learning only, the sole target is tracked with probability 1 when gaze is
+finite, valid and inside the ACTUAL display bounds. Sensory uncertainty remains
+calibrated. Missing/off-screen evidence is censored, not labeled nontracking:
+pause learning, clear stale eligibility and censor PH timing surprise through
+the first subsequent observed reward. Physical release/refractory timing is
+retained. Single-target trials provide no VL2 transition outcomes.

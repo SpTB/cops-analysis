@@ -1,0 +1,13 @@
+{
+  "gpu_concurrency": 56,
+  "require_preflight_approval": true,
+  "run_preflight": true,
+  "memory_safety_factor": 1.4,
+  "note": "Provisional role-specific empirical profile based on measured prior PH whole-job peaks3.87-5.47GiB/report4.63GiB, not a universal memory default. New workloads require representative profiling and headroom. No waiver is inherited from an earlier batch; direct release must be explicit for this project. Keep host RAM, GPU VRAM, /data quota and /lscratch separate; no exclusive nodes.",
+  "submission_mode": "arrays",
+  "prepare": {"partition": "norm", "cpus": 2, "memory_gib": 4, "scratch_gib": 20, "walltime": "01:00:00"},
+  "fixed": {"partition": "norm", "cpus": 4, "memory_gib": 8, "scratch_gib": 20, "walltime": "02:00:00"},
+  "fit": {"partition": "gpu", "gpu_type": "a100", "gpus": 1, "cpus": 8, "memory_gib": 8, "scratch_gib": 20, "walltime": "12:00:00"},
+  "score": {"partition": "gpu", "gpu_type": "a100", "gpus": 1, "cpus": 8, "memory_gib": 8, "scratch_gib": 20, "walltime": "04:00:00"},
+  "report": {"partition": "norm", "cpus": 2, "memory_gib": 8, "scratch_gib": 20, "walltime": "01:00:00"}
+}

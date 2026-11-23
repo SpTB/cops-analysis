@@ -1,0 +1,633 @@
+Two-Target LQG: Minimal Hard-Switch Model Implementation Plan
+
+Goal
+Implement the simplest useful two-target model described in `modelling_2targ_plan.odt`:
+
+- two known target trajectories per trial
+- one observed eye trajectory per trial
+- one latent discrete state `z_t in {1, 2}` indicating which target is being tracked
+- one per-target tracking filter producing predicted cursor means
+- one HMM over `z_t`
+- EM fitting for switching and noise parameters
+
+This first version should be deliberately simpler than the existing single-target inverse-LQG code:
+
+- no NumPyro
+- no joint continuous/discrete latent inference
+- no subjective internal model
+- no delay model
+- no partial-attention mixture
+
+It should be implemented as a parallel path in the repo, not as a modification of the current `System` / `conditional_distribution` framework.
+
+
+1. Scope of v1
+
+Observed data per trial
+
+- `x1[t, d]`: known target 1 position
+- `x2[t, d]`: known target 2 position
+- `c[t, d]`: observed cursor position
+
+Latent state
+
+- `z_t in {0, 1}` for target identity
+
+Free parameters
+
+- `p_init`: initial probability of target 1
+- `p_switch`: symmetric switching probability
+- `R1`: tracking noise parameter for target 1
+- `R2`: tracking noise parameter for target 2
+- `sigma_motor`: isotropic motor noise standard deviation
+
+Fixed quantities
+
+- `Q`: target process variance used inside the per-target Kalman-style tracker
+- `dt`: only needed if we later add a richer tracker; not necessary for the minimal recursion
+
+Simplifying assumptions
+
+- switching is symmetric:
+  `Pi = [[1 - p_switch, p_switch], [p_switch, 1 - p_switch]]`
+- motor noise is isotropic:
+  `Sigma_m = sigma_motor^2 * I`
+- target coordinates are conditionally independent given the isotropic covariance
+- trials are independent and HMM state resets at each trial start
+
+
+2. Proposed file layout
+
+Add the following files:
+
+- `lqg/tracking/two_target.py`
+- `lqg/infer/hmm.py`
+- `lqg/infer/two_target_em.py`
+- `tests/two_target_test.py`
+
+Optional later:
+
+- `notebooks/TwoTarget.ipynb`
+- `scripts/two_target_fit.py`
+
+
+3. Data conventions
+
+Use arrays shaped:
+
+- single trial targets/cursor:
+  - `x1.shape == (T, D)`
+  - `x2.shape == (T, D)`
+  - `c.shape == (T, D)`
+
+- multiple trials:
+  - `x1.shape == (N, T, D)`
+  - `x2.shape == (N, T, D)`
+  - `c.shape == (N, T, D)`
+
+Do not support ragged trial lengths in v1.
+If needed later, pad and mask.
+
+
+4. `lqg/tracking/two_target.py`
+
+Purpose
+
+- implement the simple per-target tracker
+- implement Gaussian emission likelihoods
+- keep this layer independent from EM and HMM logic
+
+Function signatures
+
+```python
+import jax.numpy as jnp
+
+def steady_state_gain(Q: float, R: float) -> float:
+    """Return a scalar steady-state Kalman-like gain for random-walk tracking."""
+
+def run_target_filter(
+    x: jnp.ndarray,
+    R: float,
+    Q: float = 1.0,
+    init_mu: jnp.ndarray | None = None,
+) -> jnp.ndarray:
+    """
+    Run the minimal target tracker for one target trajectory.
+
+    Args:
+        x: (T, D) target positions
+        R: positive tracking noise parameter
+        Q: positive process variance
+        init_mu: optional initial predicted cursor position, shape (D,)
+
+    Returns:
+        mu: (T, D) predicted cursor mean for this target
+    """
+
+def emission_loglik(
+    cursor: jnp.ndarray,
+    mu: jnp.ndarray,
+    sigma_motor: float,
+) -> jnp.ndarray:
+    """
+    Gaussian emission log likelihood per time step.
+
+    Args:
+        cursor: (T, D)
+        mu: (T, D)
+        sigma_motor: positive scalar
+
+    Returns:
+        loglik: (T,)
+    """
+
+def build_emission_logliks(
+    x1: jnp.ndarray,
+    x2: jnp.ndarray,
+    cursor: jnp.ndarray,
+    R1: float,
+    R2: float,
+    sigma_motor: float,
+    Q: float = 1.0,
+) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray]:
+    """
+    Returns:
+        mu1: (T, D)
+        mu2: (T, D)
+        ell: (T, 2)
+    """
+```
+
+Implementation notes
+
+- For v1, use a scalar gain derived from `Q` and `R`, shared across coordinates.
+- Minimal recursion:
+  `mu[t] = (1 - K) * mu[t-1] + K * x[t]`
+- Initialize `mu[0]` as:
+  - `x[0]` if `init_mu is None`
+  - otherwise `init_mu`
+- `emission_loglik` should include the Gaussian normalization term.
+- Keep all computations in JAX arrays so the code remains compatible with `jax.jit` later if needed.
+
+Recommended formula for scalar steady-state gain
+
+For the random-walk plus observation-noise model:
+
+- latent process: `s_t = s_{t-1} + w_t`, `w_t ~ N(0, Q)`
+- observation: `x_t = s_t + v_t`, `v_t ~ N(0, R)`
+
+Use the steady-state covariance solution:
+
+- `P = 0.5 * (Q + sqrt(Q**2 + 4 * Q * R))`
+- `K = P / (P + R)`
+
+Clamp with a small epsilon to keep `Q`, `R`, and `sigma_motor` positive.
+
+
+5. `lqg/infer/hmm.py`
+
+Purpose
+
+- stable forward-backward for a 2-state HMM
+- isolate HMM math from the model-specific emission code
+
+Function signatures
+
+```python
+import jax.numpy as jnp
+
+def transition_matrix(p_switch: float) -> jnp.ndarray:
+    """Return a symmetric 2x2 transition matrix."""
+
+def initial_probs(p_init: float) -> jnp.ndarray:
+    """Return initial state probabilities `[p_init, 1 - p_init]`."""
+
+def forward_backward(
+    log_emissions: jnp.ndarray,
+    log_pi: jnp.ndarray,
+    log_Pi: jnp.ndarray,
+) -> tuple[jnp.ndarray, jnp.ndarray, float]:
+    """
+    Args:
+        log_emissions: (T, 2)
+        log_pi: (2,)
+        log_Pi: (2, 2)
+
+    Returns:
+        gamma: (T, 2)
+        xi: (T - 1, 2, 2)
+        loglik: scalar
+    """
+```
+
+Implementation notes
+
+- do all recursions in log space
+- use `jax.scipy.special.logsumexp`
+- compute:
+  - forward messages `alpha`
+  - backward messages `beta`
+  - posterior state probs `gamma`
+  - posterior transition probs `xi`
+- normalize `gamma` and `xi` explicitly after exponentiation
+- return trial log likelihood as `logsumexp(alpha[-1])`
+
+
+6. `lqg/infer/two_target_em.py`
+
+Purpose
+
+- top-level EM fitting
+- single-trial and multi-trial support
+- parameter update logic
+
+Primary public API
+
+```python
+from dataclasses import dataclass
+import jax.numpy as jnp
+
+@dataclass
+class TwoTargetParams:
+    p_init: float
+    p_switch: float
+    R1: float
+    R2: float
+    sigma_motor: float
+
+@dataclass
+class TwoTargetTrialPosterior:
+    gamma: jnp.ndarray      # (T, 2)
+    xi: jnp.ndarray         # (T - 1, 2, 2)
+    mu1: jnp.ndarray        # (T, D)
+    mu2: jnp.ndarray        # (T, D)
+    loglik: float
+
+@dataclass
+class TwoTargetFitResult:
+    params: TwoTargetParams
+    posteriors: list[TwoTargetTrialPosterior]
+    loglik_trace: list[float]
+    converged: bool
+    n_iter: int
+
+def fit_two_target_em(
+    x1: jnp.ndarray,
+    x2: jnp.ndarray,
+    cursor: jnp.ndarray,
+    init_params: TwoTargetParams | None = None,
+    Q: float = 1.0,
+    max_iter: int = 100,
+    tol: float = 1e-5,
+    min_sigma_motor: float = 1e-4,
+    min_R: float = 1e-4,
+) -> TwoTargetFitResult:
+    """Fit the hard-switch two-target model with EM."""
+```
+
+Internal helper functions
+
+```python
+def _ensure_trial_axis(x: jnp.ndarray) -> jnp.ndarray:
+    """Convert (T, D) to (1, T, D) if needed."""
+
+def _e_step_trial(
+    x1_trial: jnp.ndarray,
+    x2_trial: jnp.ndarray,
+    c_trial: jnp.ndarray,
+    params: TwoTargetParams,
+    Q: float,
+) -> TwoTargetTrialPosterior:
+    """Run the trial-wise E-step."""
+
+def _update_transition_params(posteriors: list[TwoTargetTrialPosterior]) -> tuple[float, float]:
+    """Update `p_init` and `p_switch` from posteriors."""
+
+def _update_sigma_motor(
+    cursor: jnp.ndarray,
+    posteriors: list[TwoTargetTrialPosterior],
+    min_sigma_motor: float,
+) -> float:
+    """Update isotropic motor noise from weighted residuals."""
+
+def _objective_for_R(
+    R: float,
+    x: jnp.ndarray,
+    cursor: jnp.ndarray,
+    gamma_k: jnp.ndarray,
+    sigma_motor: float,
+    Q: float,
+) -> float:
+    """Negative weighted expected emission log likelihood for one target."""
+
+def _update_Rs(
+    x1: jnp.ndarray,
+    x2: jnp.ndarray,
+    cursor: jnp.ndarray,
+    posteriors: list[TwoTargetTrialPosterior],
+    params: TwoTargetParams,
+    Q: float,
+    min_R: float,
+) -> tuple[float, float]:
+    """Update `R1` and `R2` by bounded scalar optimization."""
+```
+
+
+7. EM details
+
+E-step
+
+For each trial:
+
+1. Compute `mu1`, `mu2`
+2. Compute `ell[:, 0]`, `ell[:, 1]`
+3. Run forward-backward
+4. Store `gamma`, `xi`, `mu1`, `mu2`, `loglik`
+
+Aggregate total log likelihood as the sum of trial log likelihoods.
+
+M-step
+
+Update `p_init`
+
+- average the posterior probability of state 0 at trial start:
+  `p_init = mean_n gamma_n[0, 0]`
+
+Update `p_switch`
+
+- under the symmetric transition assumption:
+  `expected_switches = sum_n sum_t (xi[t,0,1] + xi[t,1,0])`
+  `expected_stays = sum_n sum_t (xi[t,0,0] + xi[t,1,1])`
+  `p_switch = expected_switches / (expected_switches + expected_stays)`
+- clip into `(eps, 1 - eps)`
+
+Update `sigma_motor`
+
+- collect weighted residual sums:
+  `resid1 = c - mu1`
+  `resid2 = c - mu2`
+- isotropic variance update:
+  `var = sum_n sum_t sum_k gamma[t,k] * ||resid_k[t]||^2 / (N_total_time * D)`
+- `sigma_motor = sqrt(max(var, min_sigma_motor**2))`
+
+Update `R1`, `R2`
+
+- for each target `k`, solve:
+  `argmin_R -sum_n sum_t gamma_n[t,k] * log N(c_n[t]; mu_nk[t](R), sigma_motor^2 I)`
+- use bounded 1D optimization
+- if SciPy is acceptable, use `scipy.optimize.minimize_scalar(method="bounded")`
+- otherwise implement a small grid search in log space first and optionally refine
+
+Convergence
+
+- stop when absolute improvement in total log likelihood is below `tol`
+- also stop if log likelihood decreases by more than a small tolerance, and warn
+
+
+8. Recommended first implementation choices
+
+Choice 1: Use SciPy for scalar `R` optimization
+
+Reason:
+
+- the repo already uses SciPy in `lqg/io.py`
+- bounded 1D optimization is much simpler and safer than deriving a custom update
+
+Choice 2: Keep `Q` fixed
+
+Reason:
+
+- this matches the spirit of the original single-target fit
+- avoids identifiability problems between `Q` and `R`
+
+Choice 3: Fit one shared `sigma_motor`
+
+Reason:
+
+- enough for v1
+- easier to interpret
+
+Choice 4: Keep the transition model symmetric
+
+Reason:
+
+- one switching parameter is more stable than a free 2x2 matrix
+- better initial identifiability
+
+
+9. Suggested initial parameter values
+
+If `init_params is None`, use:
+
+- `p_init = 0.5`
+- `p_switch = 0.02`
+- `R1 = 10.0`
+- `R2 = 10.0`
+- `sigma_motor = 5.0`
+
+For real data, scale these based on the units of `x1`, `x2`, and `cursor`.
+
+
+10. Trial handling
+
+Fit over trials jointly, but reset hidden state at each trial boundary.
+
+Do not concatenate trials into one long HMM sequence unless you add explicit reset logic.
+
+This means:
+
+- E-step is trial-local
+- M-step aggregates sufficient statistics across trials
+
+
+11. Testing plan
+
+Create `tests/two_target_test.py`.
+
+Test 1: shapes
+
+- synthetic `x1`, `x2`, `cursor`
+- `run_target_filter` returns `(T, D)`
+- `emission_loglik` returns `(T,)`
+- `forward_backward` returns `(T, 2)` and `(T - 1, 2, 2)`
+
+Test 2: posterior normalization
+
+- `gamma.sum(axis=1) == 1`
+- `xi.sum(axis=(1,2)) == 1`
+
+Test 3: transition matrix validity
+
+- rows sum to one
+- entries are positive
+
+Test 4: EM monotonicity
+
+- generate synthetic data from known parameters
+- check `loglik_trace` is non-decreasing up to small numerical tolerance
+
+Test 5: switching recovery
+
+- simulate a sequence with low `p_switch`
+- recovered `p_switch` should be in the right range
+
+Test 6: target assignment sanity
+
+- make targets well separated
+- posterior `gamma` should strongly favor the true target most of the time
+
+Test 7: no-switch edge case
+
+- if `cursor` follows target 1 almost exactly, inferred `gamma[:,0]` should dominate
+
+
+12. Synthetic data generator for tests
+
+Implement inside the test file or in a small helper:
+
+```python
+def simulate_two_target_data(
+    key,
+    n_trials: int,
+    T: int,
+    D: int,
+    p_init: float,
+    p_switch: float,
+    R1: float,
+    R2: float,
+    sigma_motor: float,
+    Q: float = 1.0,
+):
+    """
+    Returns:
+        x1: (N, T, D)
+        x2: (N, T, D)
+        cursor: (N, T, D)
+        z: (N, T)
+        mu1: (N, T, D)
+        mu2: (N, T, D)
+    """
+```
+
+Simulation logic:
+
+- simulate two independent random-walk targets
+- sample discrete switching sequence `z`
+- generate `mu1`, `mu2`
+- set `cursor[t] = mu_{z[t]}[t] + epsilon_t`
+
+Keep the simulator separate from the fitter so recovery tests are meaningful.
+
+
+13. CLI or notebook
+
+After the core code works, add one of:
+
+- `scripts/two_target_fit.py`
+- `notebooks/TwoTarget.ipynb`
+
+Minimal CLI behavior:
+
+- load preprocessed `x1`, `x2`, `cursor`
+- fit model
+- save:
+  - parameter estimates
+  - per-trial posterior `gamma`
+  - log likelihood trace
+
+
+14. Expected outputs
+
+The fit result should expose:
+
+- scalar parameters:
+  - `p_init`
+  - `p_switch`
+  - `R1`
+  - `R2`
+  - `sigma_motor`
+- per-trial posterior summaries:
+  - `gamma[t, k]`
+  - `argmax_k gamma[t, k]`
+  - expected switch count
+- per-target predicted cursor traces:
+  - `mu1`
+  - `mu2`
+
+These are sufficient to derive:
+
+- switching rate
+- mean dwell time
+- target occupancy
+- confidence/ambiguity over target identity
+
+
+15. What not to do in v1
+
+Do not:
+
+- integrate this into `lqg.system.System`
+- use `numpyro.sample` for the HMM discrete states
+- estimate `Q` jointly with `R`
+- fit full anisotropic motor covariance
+- add a third "off-target" state
+- add continuous attention weights `alpha_t`
+- add delay or subjective latent velocity states
+
+Those are reasonable v2 or v3 extensions, but they will slow down and destabilize the first working version.
+
+
+16. Implementation order
+
+Step 1
+
+- add `lqg/tracking/two_target.py`
+- unit test the tracker and emission likelihood
+
+Step 2
+
+- add `lqg/infer/hmm.py`
+- unit test forward-backward normalization and basic behavior
+
+Step 3
+
+- add `lqg/infer/two_target_em.py`
+- unit test one EM iteration and log likelihood trace
+
+Step 4
+
+- add synthetic recovery tests in `tests/two_target_test.py`
+
+Step 5
+
+- add a small notebook or script for exploratory fitting on real data
+
+
+17. Likely follow-up extensions after v1
+
+Once the minimal model is working, the most natural extensions are:
+
+- asymmetric transition matrix `Pi`
+- per-target motor noise
+- off-target / lapse state
+- full 2D covariance for emissions
+- subjective per-target tracker
+- hard-switch model replaced with a continuous mixture:
+  `c_t ≈ alpha_t mu1_t + (1 - alpha_t) mu2_t + eps_t`
+
+
+18. Summary recommendation
+
+The fastest path to a reliable first implementation is:
+
+- separate from the current inverse-LQG likelihood code
+- simple per-target Kalman-style predictor
+- 2-state HMM in log space
+- EM with bounded scalar optimization for `R1` and `R2`
+
+That gives a model that is:
+
+- directly aligned with `modelling_2targ_plan.odt`
+- interpretable
+- easy to test on synthetic data
+- easy to compare against your current heuristic switching metrics

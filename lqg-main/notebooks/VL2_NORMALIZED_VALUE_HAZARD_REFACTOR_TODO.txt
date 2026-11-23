@@ -1,0 +1,265 @@
+VL2 fitted-model refactor: normalized symmetric value effects
+=============================================================
+
+Status
+------
+Implemented in the 0.2.6 simulator only. The fitted joint VL2 models in
+vallearn_joint.py still use independently exponentiated acquisition hazards
+and an absolute-value exponential loss hazard. Refactor them after the
+simulation analysis establishes that this is the desired generative model.
+
+Goal
+----
+Value should determine which target is selected and how stably the better
+target is maintained, without mechanically increasing both acquisition
+hazards or shifting both counterfactual loss hazards in the same direction.
+Use only relative value, so adding the same constant to V_left and V_right
+does not change any transition hazard.
+
+Target equations
+----------------
+Let Delta_i = V_other - V_i and sigmoid(x) = 1 / (1 + exp(-x)).
+
+1. Acquisition from N: fixed total acquisition hazard, value-guided target
+   choice.
+
+   score_left  = beta_acquisition_value * V_left
+                 - gamma_acquisition_sensory * sensory_left
+   score_right = beta_acquisition_value * V_right
+                 - gamma_acquisition_sensory * sensory_right
+
+   p_left = softmax(score_left, score_right)[left]
+
+   lambda_acquisition_total = exp(
+       log_acquisition_rate
+       - beta_acquisition_ambiguity * ambiguity
+   )
+
+   lambda_N_to_left  = lambda_acquisition_total * p_left
+   lambda_N_to_right = lambda_acquisition_total * (1 - p_left)
+
+   This preserves the total acquisition hazard exactly. Sensory uncertainty
+   currently contributes to target selection. If a later hypothesis requires
+   sensory uncertainty to alter total engagement as well, add a separate,
+   explicitly named common sensory/attention term rather than reusing the
+   choice coefficient.
+
+2. Loss from tracked target i: complementary relative-value multiplier.
+
+   value_loss_factor_i = 2 * sigmoid(beta_loss_value * Delta_i)
+
+   lambda_i_to_N = exp(
+       log_loss_rate
+       + gamma_loss_sensory * sensory_i
+       + beta_loss_gaze_error * gaze_error_i
+       + beta_loss_ambiguity * ambiguity
+   ) * value_loss_factor_i
+
+   With sensory/error controls held equal:
+
+       value_loss_factor_left + value_loss_factor_right = 2
+
+   Thus the worse target becomes easier to lose by exactly the amount that
+   the better target becomes harder to lose. Realized overall tracking may
+   still rise when the better target is occupied more often; that is the
+   intended value-dependent maintenance prediction.
+
+3. Switching: retain the already implemented symmetric relative-value rule.
+
+   lambda_i_to_j = exp(
+       log_switch_baseline_rate
+       + beta_switch_value * (V_j - V_i)
+       + sensory and geometric controls
+   )
+
+Parameter interpretation
+------------------------
+For a unit target-value difference, R = exp(beta):
+
+- acquisition: odds of acquiring better versus worse target = R;
+- loss: worse-target / better-target counterfactual loss hazard = R;
+- switching: hazard toward the better target is multiplied by R relative to
+  equal value (the reverse direction is divided by R).
+
+The refactor can retain the existing number of parameters and theta indices.
+Rename displayed labels for clarity if practical:
+
+- beta_acquisition_value -> beta_acquisition_choice
+- beta_loss_value -> beta_loss_relative_value
+- beta_switch_value remains unchanged
+
+Implementation locations
+------------------------
+Primary file: vallearn_joint.py
+
+- Update the NumPy joint hazard/rate construction.
+- Update the JAX joint objective with exactly the same equations.
+- Update any fast-array, held-out prediction, calibration, and simulation
+  paths that reconstruct transition hazards separately.
+- Search for every direct use of beta_acquisition_value and beta_loss_value;
+  do not update only the main likelihood path.
+- Keep vallearn.py and vallearn_multi.py switch-only models unchanged unless
+  they duplicate joint acquisition/loss equations.
+- Update parameter labels and explanatory text in notebooks 0.2.3, 0.2.4,
+  and 0.2.5.
+
+RW expected reward-rate calibration
+-----------------------------------
+The model-free RW simulation now uses an initial expected reward-onset rate of
+0.5 rewards/s rather than 1.0 rewards/s. This is close to the approximately
+0.53 rewards/s produced by the current reference simulation and avoids making
+negative omission evidence systematically too strong merely because the prior
+rate was almost twice the experienced rate.
+
+Apply the same calibration when the fitted RW models are refactored:
+
+- use 0.5 rewards/s as the current fixed reference expectation, or explicitly
+  document and validate any condition-specific replacement;
+- where the implementation expects a probability over a reference interval
+  dt, use p0 = 1 - exp(-0.5 * dt), rather than inserting 0.5 as a probability;
+- ensure NumPy, Numba, and JAX paths use the same conversion;
+- do not estimate this expected-rate scale from held-out reward outcomes in a
+  cross-validation fold. If it is estimated rather than fixed, estimate it
+  from the training partition only;
+- record the rate and converted probability in saved-fit metadata and include
+  the setting in parameter-recovery tests.
+
+Directional-value scaling
+-------------------------
+The simulation now converts each learner's arbitrary raw target-value units
+to a common bounded directional-evidence variable before applying the shared
+weak/medium/strong behavioral coefficients:
+
+    D = clip((V_left - V_right) / s_reference, -1, 1)
+
+The centered target scores are (+D/2, -D/2), so their difference is exactly D.
+The fixed simulation reference scales are the 90th-percentile absolute value
+differences from medium-strength calibration runs:
+
+- ideal observer: s_reference = 0.70047
+- model-free RW: s_reference = 0.03441
+
+These constants must not be recomputed separately for weak, medium, and strong
+runs. That would make the behavioral manipulation depend on its own outcome.
+
+For fitted models, rescaling is not mathematically required for predictions if
+the value coefficient is freely fitted without consequential bounds or
+regularization: beta rescales inversely and the linear predictor can remain
+the same. It is nevertheless recommended during the fitted-model refactor so
+that beta values, bounds, priors/penalties, starting values, and optimizer
+behavior are comparable across learners. Requirements:
+
+- derive each fixed scale from training data or an external calibration only;
+- never use held-out outcomes to calculate the scale;
+- keep the scale fixed across all learning-parameter candidates within a fold,
+  so an alpha candidate cannot improve its objective by changing its units;
+- use identical scaling in NumPy, Numba, JAX, prediction, and plotting paths;
+- save the scale in fit metadata and invalidate old checkpoints;
+- verify that predictions from an old raw-value fit can be reproduced after
+  scaling by transforming beta appropriately before comparing formulations.
+
+Checkpoint and saved-fit compatibility
+--------------------------------------
+Although the parameter-vector length can remain unchanged, its likelihood and
+parameter meanings change. Old fold checkpoints and fitted model files must
+not be silently reused. Change the transition-variant/schema name and bump the
+fit/checkpoint tag before rerunning fits. Do not compare old and new parameter
+values as if they had identical meanings.
+
+Required validation
+-------------------
+1. At V_left == V_right:
+   - acquisition splits according only to sensory choice evidence;
+   - the value-only loss multiplier is 1 for each target;
+   - switching reduces to its baseline plus non-value controls.
+2. With equal sensory evidence, lambda_N_to_left + lambda_N_to_right equals
+   lambda_acquisition_total numerically.
+3. With loss controls disabled, the two counterfactual loss hazards sum to
+   2 * lambda_loss_baseline.
+4. Adding a constant to both target values leaves all hazards unchanged.
+5. Increasing V_other - V_current increases loss and switching away from the
+   current target monotonically.
+6. NumPy and JAX objectives/rates agree to numerical tolerance.
+7. Gradient and finite-difference checks pass for the fully joint optimizer.
+8. Parameter-recovery simulation recovers acquisition-choice, relative-loss,
+   and switch-value effects without systematic trade-offs.
+9. Refit a small single-session case first, then compare held-out likelihood,
+   calibration, state occupancy, and bout statistics before launching the
+   across-session fits.
+
+
+Associative learner naming and prediction-error refactor
+========================================================
+
+Status
+------
+Implemented in the 0.2.6 simulator. The fitted models still use the legacy
+separate alpha+/alpha- implementation and must be migrated later.
+
+Canonical four-model comparison
+-------------------------------
+Use these four names and learning rules consistently:
+
+1. no_learning
+2. ideal_observer
+3. positive_event_accumulator_model_free
+4. rescorla_wagner_prediction_error_model_free
+
+The old alpha+-only learner must be called the positive-event accumulator,
+not Rescorla-Wagner. Its spatial associative field A(c) updates only when a
+reward onset occurs:
+
+    Delta A_t(c) = alpha_plus * E_t(c) * dN_t
+
+Here E_t(c) is the sensory eligibility trace and dN_t is 1 at a reward onset
+and 0 otherwise. Omissions do not update the field. This model has one fitted
+parameter, alpha_plus.
+
+The canonical RW learner uses one shared learning rate and a continuous-time
+reward prediction error:
+
+    Delta A_t(c) = alpha * E_t(c) * [dN_t - lambda_t(c) dt]
+
+Equivalently, set alpha_plus = alpha_negative = alpha in the current small-dt
+implementation. Reward events produce the positive term; expected but omitted
+reward produces the negative term. Do not collect negative evidence during the
+physical post-reward refractory interval. Alpha=1 applies the full current
+prediction error; it does not simply replace the belief with the latest event.
+
+Fitted-model implementation checklist
+-------------------------------------
+- Add explicit learner/model keys for the positive-event accumulator and the
+  one-parameter prediction-error RW learner in vallearn.py,
+  vallearn_multi.py, and vallearn_joint.py.
+- Keep the old two-rate model readable for saved-fit compatibility, but do not
+  include it in the canonical four-model comparison.
+- For prediction-error RW, expose and optimize only rw_learning_rate; tie the
+  positive and omission update scales exactly in NumPy, Numba, and JAX paths.
+- For the positive-event accumulator, expose only positive_learning_rate and
+  force the omission coefficient to zero.
+- Apply the same sensory eligibility trace, initial broad prior, expected-rate
+  convention, refractory gating, directional-value scaling, and behavioral
+  hazard equations to both associative learners. Their intended difference is
+  the learning rule, not preprocessing or value-to-behavior mapping.
+- Update model labels, parameter tables, inspectors, calibration plots,
+  recovery code, serialization metadata, and checkpoint schema tags.
+- In cross-validation, estimate any freely fitted learning parameter on the
+  training partition only. Candidate replay on held-out data may use realized
+  reward events but not held-out state outcomes to update the learner.
+- Invalidate legacy checkpoints because the model identities and parameter
+  meanings change even if an internal implementation still accepts two rates.
+
+Required recovery tests
+-----------------------
+1. Verify that positive-event alpha=0 and RW alpha=0 both reproduce the fixed
+   no-learning field.
+2. Verify numerically that positive-event accumulation has no change during a
+   non-reward interval.
+3. Verify that RW decreases eligible values after an expected omission and
+   increases them after reward, with the same alpha multiplying both terms.
+4. Verify that neither model updates during the refractory interval.
+5. Recover shared RW alpha from simulated values 0, .25, .5, .75, and 1 using
+   a one-dimensional likelihood profile.
+6. Run four-way model recovery among no learning, ideal, positive-event
+   accumulator, and prediction-error RW before launching empirical refits.
+

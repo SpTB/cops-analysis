@@ -1,0 +1,4 @@
+# Install in each Windows/WSL/cluster notebook kernel that detects saccades.
+# These additions do not require changing JAX, NumPy or GPU configuration.
+remodnav==1.1.2
+statsmodels>=0.14

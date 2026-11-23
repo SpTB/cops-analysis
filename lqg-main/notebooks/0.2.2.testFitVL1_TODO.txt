@@ -1,0 +1,91 @@
+TODO: across-session value-learning switch analysis
+==================================================
+
+Target ambiguity / overlapping targets
+--------------------------------------
+
+Status (implemented initial version)
+- Added a deterministic Gaussian-overlap ambiguity score based on target
+  separation relative to the combined SM3 sensory SD.
+- Added one standardized ambiguity main-effect coefficient to the common
+  controls in every learner. The ambiguity shape itself has no fitted
+  threshold or width parameter.
+- The reliability-gated value interaction remains a possible later extension.
+
+Motivation
+- The current calibration plots show a mismatch when gaze is close to the
+  alternative target: the fitted models predict a strong increase in switching
+  with positive value advantage, while the observed HMM switch probability is
+  comparatively flat.
+- When the two targets are close or overlapping, target identity is ambiguous.
+  This can make HMM state assignment less reliable and may also genuinely
+  confuse the animal, weakening value-guided switching.
+- Gaze distance to the alternative is not sufficient to describe this problem;
+  target-to-target separation must be represented explicitly.
+
+Proposed ambiguity measure
+- Compute target discriminability at each time point, ideally relative to the
+  step-wise sensory uncertainties already estimated by SM3:
+
+      d_prime = target_separation /
+                sqrt(sensory_sd_T1^2 + sensory_sd_T2^2)
+
+- Convert discriminability into a reliability measure, rho in [0, 1], where
+  rho near zero means strongly overlapping/ambiguous targets and rho near one
+  means clearly distinguishable targets. A possible mapping is:
+
+      rho = logistic((d_prime - d_prime_50) / transition_width)
+
+- Initially fix this mapping using the fitted SM3 sensory uncertainty and a
+  prespecified transition, rather than fitting d_prime_50 and transition_width.
+  This reduces identifiability problems. These parameters can be fitted later
+  if the fixed formulation is useful.
+
+Candidate switch-model extensions
+1. Add a fitted ambiguity main effect:
+
+      linear_predictor += beta_ambiguity * (1 - rho)
+
+   beta_ambiguity > 0 would indicate more nonspecific/confusion-related
+   switching during overlap; beta_ambiguity < 0 would indicate suppression of
+   identifiable switches.
+
+2. Attenuate value-guided switching during ambiguity:
+
+      value_guided_component = rho * f(value_advantage)
+
+   This tests whether value guides switching primarily when the two targets can
+   be distinguished.
+
+3. If needed, include both mechanisms:
+
+      hazard = baseline_hazard
+               + ambiguity_hazard
+               + rho * value_guided_hazard
+
+   The ambiguity hazard should have a fitted coefficient; the ambiguity input
+   itself can initially remain deterministic.
+
+Inference issue to address
+- Ideally, overlap should also be represented upstream in the HMM observation
+  model. When target emissions overlap, posterior T1/T2 probabilities should
+  become uncertain rather than producing confident rapid switches.
+- For the current two-stage analysis, retain soft posterior switch mass and
+  inspect whether ambiguous intervals have low effective exposure. Consider a
+  later joint or observation-error-aware model if ambiguity remains important.
+
+Diagnostics and validation
+- Show posterior exposure/sample support for every calibration point, using
+  marker size or a separate support panel.
+- Compare, with identical held-out folds:
+    A. current additive target-separation control;
+    B. fitted ambiguity main effect;
+    C. ambiguity main effect plus rho-attenuated value effect.
+- Compare held-out NLL and Brier score, not only in-sample fit.
+- Replot switch probability versus value advantage, stratified by gaze distance
+  to the alternative and by target ambiguity/discriminability.
+- Check whether the extension specifically corrects the close-distance slope
+  mismatch without degrading calibration at intermediate and far distances.
+- Examine whether conclusions are robust to reasonable fixed ambiguity
+  transition choices before fitting additional ambiguity-shape parameters.
+

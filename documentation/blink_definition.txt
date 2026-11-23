@@ -1,0 +1,6 @@
+Detection occurs on the raw eye channels, before interpolation, padding, or smoothing: Right pupil is Eye.v(3,:); left pupil is Eye.v(6,:).
+A given eye is invalid if:
+- Its pupil value is non-finite.
+- Its associated eye coordinates are non-finite.
+- Its pupil value is more than opts.outlierMad, default 6 robust SDs, from that eye’s session/day center.
+A blink is defined by default as both eyes being invalid simultaneously.

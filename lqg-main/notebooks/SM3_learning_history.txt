@@ -1,0 +1,50 @@
+SM3 rejected blocks: learning history versus likelihood eligibility
+Implemented 2026-11-06
+
+The 50% usable-trial block inclusion criterion is unchanged. Rejected blocks
+remain excluded from the VL2 acquisition/loss/switch likelihood, in every
+condition. However, usable observed trials in those blocks can still teach
+the animal, and now contribute to the chronological learning history.
+
+For these trials, sm3_history uses the saved SM3 condition/population parameters
+with zero rejected-block random effects. Legacy populations are recovered by
+exact removal of saved multiplicative random effects, checked across blocks;
+new fits explicitly save the population table. No model parameters are fitted.
+Saved CV folds supply deterministic, balanced history estimates, not new held-out
+outcomes. Only causal predictive/filtered probabilities and undelayed canonical
+sensory distributions are exported; no smoothed states or transition posteriors
+are invented. Original retained CV states and prediction CSVs remain unchanged.
+
+sm3_exports stores separate compact versioned sidecars under preds/learning_history.
+The identity records source-fit/prediction hashes, native export identities and
+inference-code hashes. Publication is locked and atomic. batchSM generates/reuses
+them for rewSwitches by default, including when it skips existing successful fits.
+The VL2 loader also creates/reuses the sidecar automatically when needed. Existing
+native exports are required; this inference step does not need MATLAB or an SM3
+refit. Genuine unavailable trials/unknown conditions are reported, not fabricated.
+
+History-only rows are explicitly marked sm3_history_only=True, observed, and
+vl_score_mask=False. Learners receive their canonical sensory means/SDs rather
+than treating added state probabilities as sufficient evidence. No belief reset
+occurs at a reward jump or an excluded block. Unknown intervals pause updates,
+clear stale eligibility and censor PH timing surprise across the gap. Actual
+physical reward times still govern the refractory period. Missing exposure is
+audited even when no rewards occurred. The default strict gate rejects entirely
+uncovered relevant middle trials; explicit pause remains an approximation.
+
+Single-target assumptions remain restricted to valid, on-screen gaze and never
+produce likelihood outcomes. Partial missing samples/sensory burn-in are censored
+and reported rather than interpreted as confident nontracking or ordinary waiting.
+Terminal unscored history is reported separately from gaps before retained outcomes.
+
+Validation: on Kaki 2026-09-30, rejected block 5 yielded 22 usable trials / 8,899
+steps, restoring 156 reward updates and 296.34 s observed exposure. All physical
+clocks/reward counts and retained CV probabilities were unchanged. History-only
+likelihood rows were zero. A full-session PE replay inherited the map exactly at
+block entry and changed the subsequent map, confirming these trials really learn.
+Two remaining rewards lacked usable inputs; no evidence was invented for them.
+
+Restart the notebook kernel, then reload data in 2.1. Existing results/checkpoints
+and submitted cluster batches are not rewritten. New evidence changes scientific
+inputs, so a fresh preparation identity and learner refit are required. Adopting
+an old portable bundle cannot retroactively repair its missing learning history.

@@ -1,0 +1,36 @@
+VL2 reusable workflow verification - 2026-11-05
+==============================================
+
+Local native analysis environment, CPU only:
+- 59 workflow tests passed in 44.94 s.
+- 27 frozen worker/input/snapshot tests passed in 40.66 s, including a tiny
+  real three-start SG fit, required-start selection, held-out scoring and
+  exact belief-snapshot parity. No empirical model was refitted.
+- Published Windows wrapper help/init/prepare smoke passed in the actual
+  notebooks location, not only the Codex worktree.
+
+Real input reuse benchmark:
+- Existing five-physical-session Kaki bundle, 1.25 GB stored numeric files.
+- New delivery using an already cached input archive: 1.05 s.
+- Unchanged repeated preparation in the same Python process: 0.095 s.
+- Changed DT fast-gain bound and SG persistence, same inputs: 0.376 s.
+- Fresh-process published wrapper preparation: 0.705 s within prepare
+  (1.07 s including Python startup/imports).
+- Initial one-time archive creation during an earlier smoke pass took
+  approximately 47 s. Raw-data export/loading is NOT included in those reuse
+  timings. New uncached sessions still require their first preparation.
+
+Scheduler and transfer tests were mocked, not live:
+- Standard 112-task design mapped to five scheduler array requests.
+- Repeated/ambiguous submissions, active array elements, changed resources,
+  incompatible source/configuration, changed archives and partial publication
+  were exercised. Failing startup/export states remained actionable/resumable.
+- No SSH/SFTP connection, MATLAB process, GPU fit or Slurm job was launched.
+  Actual authentication, licensing, queue delays and cluster-wide performance
+  remain environment-dependent; fresh limits are probed at actual launch.
+
+Current Kaki batch and input artifacts were left unchanged. Its existing code
+archive remained SHA256:
+789ff2c416ab06489c7c1a62afa9991221cec30873a4f1624a5ae15b34b9689d
+
+For normal future use see README.txt. No benchmark project was submitted.

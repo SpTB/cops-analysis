@@ -1,0 +1,30 @@
+Python environment migration, 2026-11-23
+
+The standalone Windows Python 3.11 environment contains the same installed
+scientific package versions as the source vsg analysis environment. A fresh
+bootstrap pip 24.0 was retained instead of copying source pip 26.1.2.
+
+Verified imports: JAX 0.10.1 (CPU device), NumPyro 0.21.0 and lqg from this
+checkout's lqg-main/lqg/__init__.py. The active Python search path contains no
+vsg path when launched from this repository. All 24 installed console entry
+points were regenerated, and the pip and pytest launchers were checked.
+
+Known inherited dependency gap:
+    statsmodels 0.15.0 requires formulaic, which is not installed.
+
+This exact pip-check failure also occurs in the unchanged source environment.
+Formula-based statsmodels analyses may therefore require installing formulaic
+and its dependencies before use. No scientific packages were upgraded during
+the migration to work around this existing issue.
+
+No compatible local copy was found in the system/user Python installations,
+r-reticulate environment, uv cache, cluster_deps, or pip's local wheel/HTTP
+caches (the HTTP wheel metadata was inspected). No network request or download
+was made. Recreating dependencies with the normal requirements command lets
+pip resolve statsmodels' declared dependencies when network access is allowed.
+
+After moving this repository, run:
+    lqg-main\.venv\Scripts\python.exe -B tools\relocate_environment.py
+
+That script updates local activation paths, editable lqg metadata, and console
+launchers without downloading packages or touching the legacy source checkout.

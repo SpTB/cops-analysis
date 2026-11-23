@@ -1,0 +1,159 @@
+{
+  "schema": "vl2-batch-project-v1",
+  "data": {
+    "animal": "kaki",
+    "dataset": "rewSwitches",
+    "date_from": null,
+    "date_to": "2026.11.06",
+    "sessions": null,
+    "trial_from": null,
+    "trial_to": null,
+    "data_root": "V:/lsr-nienborg/data/CoPs",
+    "output_root": "C:/Users/zajkowskiwk/OneDrive - National Institutes of Health/cops_project/output",
+    "notebooks_root": "C:/Users/zajkowskiwk/Documents/vsg/cops_analysis/lqg-main/notebooks",
+    "predictor_state_estimate": "filtered",
+    "outcome_state_estimate": "smoothed",
+    "required_session_ids": [
+      "rewSwitches_kaki_2026.09.30_s01",
+      "rewSwitches_kaki_2026.10.07_s01",
+      "rewSwitches_kaki_2026.10.14_s01",
+      "rewSwitches_kaki_2026.10.21_s01",
+      "rewSwitches_kaki_2026.10.29_s01",
+      "rewSwitches_kaki_2026.11.06_s01"
+    ]
+  },
+  "paths": {
+    "cache_root": "C:/Users/zajkowskiwk/Documents/vsg/cops_analysis/lqg-main/notebooks/.vl2_cache",
+    "delivery_root": "C:/Users/zajkowskiwk/Documents/vsg/cops_analysis/lqg-main/notebooks/artifacts/vl2_deliveries"
+  },
+  "inputs": {
+    "bundle": "C:/Users/zajkowskiwk/Documents/vsg/cops_analysis/lqg-main/notebooks/.vl2_cache/inputs/prepared"
+  },
+  "engine": {
+    "source": "bundled",
+    "version": "validated-vl2-20261109-history-retry"
+  },
+  "execution": {
+    "matlab_mode": "auto",
+    "matlab_startup_timeout_sec": 45,
+    "matlab_timeout_sec": 3600
+  },
+  "study": {
+    "name": "kaki_rewSwitches_seven_models_history_repaired_20261109",
+    "description": "Fresh seven-model fit of all six Kaki physical rewSwitches files through 2026-11-06. Causal population-SM3 history estimates recover usable rejected-block trials; only remaining unobserved intervals pause updates, with explicit coverage audit. Includes new Nov6 data; no old-model fits reused across this changed input cohort.",
+    "models": [
+      "no_learning",
+      "ideal_observer",
+      "positive_evidence",
+      "rescorla_wagner",
+      "pearce_hall",
+      "dual_timescale",
+      "surprise_gated_rw"
+    ],
+    "n_folds": 5,
+    "cv_unit": "session",
+    "fit_by_animal": true,
+    "seed": 2026,
+    "grid_shape": 31,
+    "engine": "jax",
+    "jax_precision": "float64",
+    "value_scaling": "uniform_density",
+    "sensory_representation": "sm3_undelayed",
+    "initial_rate": 0.5,
+    "eligibility_tau": 0.9,
+    "prior_sd_deg": null,
+    "threshold_sd_points": 40,
+    "reward_rate_scale": 1,
+    "latency_spread_ms": 25,
+    "min_bout_age_sec": 0.1,
+    "max_gap_sec": 0.1,
+    "missing_history_policy": "pause",
+    "incomplete_history_approximation": true,
+    "clip_acquisition_loss": true,
+    "likelihood": "event_exposure",
+    "session_weighting": "equal",
+    "optimizer": "block_coordinate",
+    "n_starts": 3,
+    "block_cycles": 12,
+    "ph_boundary_cycles": 12,
+    "sg_boundary_cycles": 12,
+    "maxiter": 500,
+    "learner_maxiter": 100,
+    "learner_maxfun": 240,
+    "gain_bounds": [
+      0,
+      5
+    ],
+    "eta_bounds": [
+      0,
+      1
+    ],
+    "slow_bounds": [
+      0.2,
+      4
+    ],
+    "fast_min": 1.5,
+    "fast_max": 20,
+    "min_gap": 1,
+    "weight_bounds": [
+      0.1,
+      0.75
+    ],
+    "sg_persistence_sec": 10,
+    "sg_equal_gain_boundary_check": true,
+    "readout_gradient_tolerance": 2e-7,
+    "learner_gradient_tolerance": 1e-7,
+    "l2": 0.00001,
+    "ph_eta0_boundary_check": true,
+    "snapshot_checkpoints": "trial_start",
+    "score_requires_all_starts": true,
+    "history_policy_authorization": "User explicitly approved 2026-11-09: pause remaining unobserved gaze/history gaps and audit them, while retaining all reconstructed usable rejected-block evidence."
+  },
+  "resources": {
+    "gpu_concurrency": 56,
+    "require_preflight_approval": true,
+    "run_preflight": true,
+    "memory_safety_factor": 1.4,
+    "note": "Provisional role-specific expanded-cohort preflight: latest five-file Kaki whole-job peaks (not single-task MaxRSS) fit 4.323 GiB, fixed 2.643 GiB, scored partial 3.169 GiB; old partial report 2.389 GiB had no complete-model figure set. Fit8/fixed4/score6 GiB retain headroom; full-report8 GiB retains earlier measured empirical full-report4.63 GiB headroom. New six-file cohort and repaired observed histories require representative PH/SG fits, scoring/snapshot profiling and whole-job jobhist/jobdata validation before production approval. Prepare4 GiB is portable-bundle verification only, not raw export or local preprocessing. Host RAM never scales from CPU count. Keep one GPU per fit and node-local scratch; fresh batchlim/squeue enforced on launch.",
+    "submission_mode": "arrays",
+    "prepare": {
+      "partition": "norm",
+      "cpus": 2,
+      "memory_gib": 4,
+      "scratch_gib": 20,
+      "walltime": "01:00:00"
+    },
+    "fixed": {
+      "partition": "norm",
+      "cpus": 4,
+      "memory_gib": 4,
+      "scratch_gib": 20,
+      "walltime": "02:00:00"
+    },
+    "fit": {
+      "partition": "gpu",
+      "gpu_type": "a100",
+      "gpus": 1,
+      "cpus": 8,
+      "memory_gib": 8,
+      "scratch_gib": 20,
+      "walltime": "12:00:00"
+    },
+    "score": {
+      "partition": "gpu",
+      "gpu_type": "a100",
+      "gpus": 1,
+      "cpus": 8,
+      "memory_gib": 6,
+      "scratch_gib": 20,
+      "walltime": "04:00:00"
+    },
+    "report": {
+      "partition": "norm",
+      "cpus": 2,
+      "memory_gib": 8,
+      "scratch_gib": 20,
+      "walltime": "01:00:00"
+    }
+  }
+}

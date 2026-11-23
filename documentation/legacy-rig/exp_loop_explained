@@ -1,0 +1,79 @@
+where is the ex.setup.stereo setup normally? GUI Experiment Execution Flow
+
+1. GUI Button Click
+When you click "Run Experiment" in the GUI, it triggers the runExpt_Callback function in VSgui.m
+
+2. runExpt_Callback → runExpt()
+% In VSgui.m line ~510:
+function runExpt_Callback(hObject, eventdata, handles)
+    runExpt  % Calls the main experiment runner
+
+3. runExpt() Main Loop
+In ExptAndTrialFiles/runExpt.m, the main experiment loop begins:
+% runExpt.m structure:
+for ex.j = ex.start:ex.finish  % Trial loop
+    if ex.quit == 0
+        % Route to appropriate trial function based on experiment type
+        if ex.exp.afc
+            ex = runTrialTask(ex);  % AFC experiments
+        else
+            if ismember(ex.exp.scmap,[1,2])
+                ex = runTrialSCMap(ex);  % SC mapping experiments
+            else
+                ex = runTrialStim(ex);  % Standard stimulus experiments (like gratingXPos)
+            end
+        end
+    end
+end
+
+4. For gratingXPos → runTrialStim()
+Since gratingXPos is a standard stimulus experiment (not AFC, not SC mapping), it calls runTrialStim() in ExptAndTrialFiles/runTrialStim.m
+
+5. runTrialStim() Execution Flow
+% Key phases in runTrialStim.m:
+% Phase A: Pre-trial setup
+resetAdcBuffer(ex);  % ← Your earlier DataPixx error was here
+[ex, stimTextures] = makeStimulus(ex);  % Generate grating stimuli
+% Phase B: Trial start timing
+trstart = GetSecs;
+sendStrobe(ex.strobe.TRIAL_START);
+% ... various timing synchronizations
+% Phase C: State machine loop
+while state ~= ex.states.BREAKFIX && state~=ex.states.REWARD && ...
+        state ~= ex.states.ERROR && state~=ex.states.NOCHOICEMADE && ...
+        ex.quit == 0 && ttime > 0
+    
+    % State transitions:
+    if state == ex.states.START && ttime > 0.5
+        state = ex.states.STIMULUS_PRESENTATION;
+    
+    % Eye position checking, stimulus presentation, etc.
+    % Uses ex.states structure (START, FPON, FPHOLD, NOFIX, etc.)
+    
+end
+% Phase D: Trial end & feedback
+if state == ex.states.REWARD
+    % Success feedback
+elseif state == ex.states.ERROR  
+    % Error feedback
+end
+
+6. Key Dependencies Used
+- ex.states.* - Trial state machine (from getDefaultSettings.m)
+- ex.setup.windowRect - Display dimensions (from initDisplay.m) 
+- ex.synch.Pos - Sync pulse position (your earlier error)
+- ex.targ.Pos - Target positions (from getExptSettings.m)
+- ex.fix.* - Fixation parameters
+- ex.stim.* - Stimulus parameters
+
+7. Data Storage
+After each trial, data is stored in:
+ex.Trials(ex.j).stimVals = ex.stim.vals;  % Current stimulus values
+ex.Trials(ex.j).times.* = timing_data;  % Various timestamps
+ex.Trials(ex.j).Reward = performance;  % Success/failure
+8. Loop Continuation
+The for loop in runExpt.m continues to the next trial until ex.j reaches ex.finish or ex.quit is set.
+Summary Flow:
+GUI Click → runExpt_Callback → runExpt() → runTrialStim() → 
+State Machine Loop → Data Storage → Next Trial → ...
+Each gratingXPos trial goes through this complete cycle, with the state machine controlling fixation, stimulus presentation, response collection, and reward delivery based on the ex.states values.

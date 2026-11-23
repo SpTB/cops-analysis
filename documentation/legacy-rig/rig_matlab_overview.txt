@@ -1,0 +1,26 @@
+ RIG MATLAB OVERVIEW
+
+How to add stim type/ stim pars?
+
+Task pars? -> here we add new task flag 
+
+funcs:
+	- runExpt: if ex.exp.XX <- set your task func here
+			you can add this to the GUI or just run in the command window (on the left)
+
+
+	- runTrial_Task (for each trial): make your own
+	- runTrialStim_new (for each frame): this one is for fixation stim; write your separate one with similar struct
+
+Folders:
+ 	- Stimuli: 
+		- makeX.m : drawing; called outside the while loop in the TrialStim_new
+		- playX.m : timing and what happens in-between frames (called inside while TrialStim loop)
+
+
+	-VisStimHelpers:
+		- getVisStimVersion.m: manual version control: document here
+
+** document changes also inside functions
+
+

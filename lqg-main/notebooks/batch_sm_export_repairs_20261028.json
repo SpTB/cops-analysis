@@ -1,0 +1,62 @@
+[
+  {
+    "source": "V:\\lsr-nienborg\\data\\CoPs\\lychee\\2026.10.01\\rewSwitches\\ly_14.32.t342_540-by-30Hz_steps_gs2.25_noiseMixNull-1-1-1-1-1.mat",
+    "destination": "C:\\Users\\zajkowskiwk\\OneDrive - National Institutes of Health\\cops_project\\rewSwitches\\data\\lychee\\2026.10.01\\ly_14.32.t342_540-by-30Hz_steps_gs2.25_noiseMixNull-1-1-1-1-1_modelling_processed.mat",
+    "kind": "modeling"
+  },
+  {
+    "source": "V:\\lsr-nienborg\\data\\CoPs\\lychee\\2026.10.01\\rewSwitches\\ly_15.57.t354_540-by-30Hz_steps_gs2.25_noiseMixNull-1-1-1-1-1.mat",
+    "destination": "C:\\Users\\zajkowskiwk\\OneDrive - National Institutes of Health\\cops_project\\rewSwitches\\data\\lychee\\2026.10.01\\ly_15.57.t354_540-by-30Hz_steps_gs2.25_noiseMixNull-1-1-1-1-1_modelling_processed.mat",
+    "kind": "modeling"
+  },
+  {
+    "source": "V:\\lsr-nienborg\\data\\CoPs\\kaki\\2026.10.07\\rewSwitches\\ka_15.52.t357_540-by-30Hz_steps_gs2.25_noiseMixNull-1-1-1-1-1.mat",
+    "destination": "C:\\Users\\zajkowskiwk\\OneDrive - National Institutes of Health\\cops_project\\rewSwitches\\data\\kaki\\2026.10.07\\ka_15.52.t357_540-by-30Hz_steps_gs2.25_noiseMixNull-1-1-1-1-1_modelling_processed.mat",
+    "kind": "modeling"
+  },
+  {
+    "source": "V:\\lsr-nienborg\\data\\CoPs\\lychee\\2026.10.07\\rewSwitches\\ly_13.39.t351_540-by-30Hz_steps_gs2.25_noiseMixNull-1-1-1-1-1.mat",
+    "destination": "C:\\Users\\zajkowskiwk\\OneDrive - National Institutes of Health\\cops_project\\rewSwitches\\data\\lychee\\2026.10.07\\ly_13.39.t351_540-by-30Hz_steps_gs2.25_noiseMixNull-1-1-1-1-1_modelling_processed.mat",
+    "kind": "modeling"
+  },
+  {
+    "source": "V:\\lsr-nienborg\\data\\CoPs\\lychee\\2026.10.08\\rewSwitches\\ly_15.34.t353_540-by-30Hz_steps_gs2.25_noiseMixNull-1-1-1-1-1.mat",
+    "destination": "C:\\Users\\zajkowskiwk\\OneDrive - National Institutes of Health\\cops_project\\rewSwitches\\data\\lychee\\2026.10.08\\ly_15.34.t353_540-by-30Hz_steps_gs2.25_noiseMixNull-1-1-1-1-1_modelling_processed.mat",
+    "kind": "modeling"
+  },
+  {
+    "source": "V:\\lsr-nienborg\\data\\CoPs\\lychee\\2026.10.08\\rewSwitches\\ly_15.50.t363_540-by-30Hz_steps_gs2.25_noiseMixNull-1-1-1-1-1.mat",
+    "destination": "C:\\Users\\zajkowskiwk\\OneDrive - National Institutes of Health\\cops_project\\rewSwitches\\data\\lychee\\2026.10.08\\ly_15.50.t363_540-by-30Hz_steps_gs2.25_noiseMixNull-1-1-1-1-1_modelling_processed.mat",
+    "kind": "modeling"
+  },
+  {
+    "source": "V:\\lsr-nienborg\\data\\CoPs\\kaki\\2026.10.14\\rewSwitches\\ka_14.27.t359_540-by-30Hz_steps_gs2.25_noiseMixNull-1-1-1-1-1.mat",
+    "destination": "C:\\Users\\zajkowskiwk\\OneDrive - National Institutes of Health\\cops_project\\rewSwitches\\data\\kaki\\2026.10.14\\ka_14.27.t359_540-by-30Hz_steps_gs2.25_noiseMixNull-1-1-1-1-1_modelling_processed.mat",
+    "kind": "modeling"
+  },
+  {
+    "source": "V:\\lsr-nienborg\\data\\CoPs\\lychee\\2026.10.15\\rewSwitches\\ly_15.09.t364_540-by-30Hz_steps_gs2.25_noiseMixNull-1-1-1-1-1.mat",
+    "destination": "C:\\Users\\zajkowskiwk\\OneDrive - National Institutes of Health\\cops_project\\rewSwitches\\data\\lychee\\2026.10.15\\ly_15.09.t364_540-by-30Hz_steps_gs2.25_noiseMixNull-1-1-1-1-1_modelling_processed.mat",
+    "kind": "modeling"
+  },
+  {
+    "source": "V:\\lsr-nienborg\\data\\CoPs\\kaki\\2026.10.21\\rewSwitches\\ka_14.56.t371_540-by-30Hz_steps_gs2.25_noiseMixNull-1-1-1-1-1.mat",
+    "destination": "C:\\Users\\zajkowskiwk\\OneDrive - National Institutes of Health\\cops_project\\rewSwitches\\data\\kaki\\2026.10.21\\ka_14.56.t371_540-by-30Hz_steps_gs2.25_noiseMixNull-1-1-1-1-1_modelling_processed.mat",
+    "kind": "modeling"
+  },
+  {
+    "source": "V:\\lsr-nienborg\\data\\CoPs\\lychee\\2026.10.22\\rewSwitches\\ly_13.41.t366_540-by-30Hz_steps_gs2.25_noiseMixNull-1-1-1-1-1.mat",
+    "destination": "C:\\Users\\zajkowskiwk\\OneDrive - National Institutes of Health\\cops_project\\rewSwitches\\data\\lychee\\2026.10.22\\ly_13.41.t366_540-by-30Hz_steps_gs2.25_noiseMixNull-1-1-1-1-1_modelling_processed.mat",
+    "kind": "modeling"
+  },
+  {
+    "source": "V:\\lsr-nienborg\\data\\CoPs\\lychee\\2026.09.30\\rewSwitches\\ly_15.03.t340_540-by-30Hz_steps_gs2.25_noiseMixNull-1-1-1-1-1.mat",
+    "destination": "C:\\Users\\zajkowskiwk\\Documents\\vsg\\cops_analysis\\lqg-main\\notebooks\\exports\\rewlearn\\lychee_2026.09.30_ly_15.03.t340_540-by-30Hz_steps_gs2.25_noiseMixNull-1-1-1-1-1_reward_ex.mat",
+    "kind": "reward"
+  },
+  {
+    "source": "V:\\lsr-nienborg\\data\\CoPs\\lychee\\2026.09.30\\rewSwitches\\ly_15.03.t340_540-by-30Hz_steps_gs2.25_noiseMixNull-1-1-1-1-1.mat",
+    "destination": "C:\\Users\\zajkowskiwk\\Documents\\vsg\\cops_analysis\\lqg-main\\notebooks\\exports\\rewlearn\\lychee_2026.09.30_ly_15.03.t340_540-by-30Hz_steps_gs2.25_noiseMixNull-1-1-1-1-1_step.mat",
+    "kind": "gaze"
+  }
+]
