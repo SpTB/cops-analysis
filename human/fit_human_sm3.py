@@ -93,6 +93,9 @@ def dump_model(path, model):
 
 def assign_folds(data, n_folds=3, seed=SEED, existing=None):
     """Assign complete trials within each (background, visibility) cell."""
+    if isinstance(n_folds, bool) or int(n_folds) != n_folds or n_folds < 2:
+        raise ValueError("n_folds must be an integer of at least two")
+    n_folds = int(n_folds)
     ids = np.asarray(data["trial_idx"], dtype=int)
     if len(np.unique(ids)) != len(ids):
         raise ValueError("Original trial identifiers must be unique")
@@ -362,14 +365,14 @@ def run(args):
         raise ValueError("Not every expected exported main trial survived the model loader")
     if len(set(zip(data["background"], data["visibility"]))) != args.expected_conditions:
         raise ValueError("Unexpected number of scientific conditions")
-    folds = assign_folds(data, 3, args.seed, args.folds)
+    folds = assign_folds(data, args.n_folds, args.seed, args.folds)
     fold_content = folds.to_csv(index=False, float_format="%.17g", lineterminator="\n").encode()
     immutable(output / "folds.csv", fold_content)
     sources = {str(path.relative_to(root)): sha256(path) for path in
         (Path(__file__), notebooks / "tid.py", notebooks / "sm.py", notebooks / "cops_eye.py")}
     config = dict(schema="human-direct-sm3-cv-v1", input_export_sha256=sha256(args.input),
         raw_source_sha256=sha256(args.raw_source), source_hashes=sources,
-        seed=args.seed, n_folds=3, folds_sha256=hashlib.sha256(fold_content).hexdigest(),
+        seed=args.seed, n_folds=args.n_folds, folds_sha256=hashlib.sha256(fold_content).hexdigest(),
         n_trials=len(data["trial_idx"]), background_noise_gt=None,
         base_defaults=BASE_DEFAULTS, sm3_defaults=SM3_DEFAULTS,
         starts=[start_parameters(index, args.seed) for index in range(args.starts)],
@@ -381,7 +384,7 @@ def run(args):
         scientific_note="All-2T joint sensory/motor/latency pilot fit without one-target calibration. Condition speed/process-Q scaling uses only known target motion across the export.")
     immutable(output / "fit_config.json", json_bytes(config))
     with threadpool_limits(limits=1), joblib.parallel_config(backend="loky", inner_max_num_threads=1):
-        initialized = tid.fit_targetidsens(data, n_folds=3, seed=args.seed,
+        initialized = tid.fit_targetidsens(data, n_folds=args.n_folds, seed=args.seed,
             fold_for_row=folds.fold.to_numpy(), optimize=False, n_jobs=1,
             **BASE_DEFAULTS, **start_parameters(0, args.seed))
         dump_model(output / "initialized_base.joblib", initialized)
@@ -398,7 +401,7 @@ def run(args):
                 models.append(joblib.load(checkpoint))
                 continue
             base = initialized if index == 0 else tid.fit_targetidsens(data,
-                n_folds=3, seed=args.seed, fold_for_row=folds.fold.to_numpy(),
+                n_folds=args.n_folds, seed=args.seed, fold_for_row=folds.fold.to_numpy(),
                 optimize=False, n_jobs=1, **BASE_DEFAULTS, **start_parameters(index, args.seed))
             print(f"Optimizing authentic SM3 start {index + 1}/{args.starts}", flush=True)
             model = tid.fit_targetidsens3_distance_gated(base, optimize=True,
@@ -420,7 +423,7 @@ def run(args):
             rawSourcePath=str(args.raw_source.resolve()), inputExportSha256=config["input_export_sha256"],
             inputExportPath=str(args.input.resolve()), heldOut=True,
             modelSchema=model["schema"], stateOrder=list(STATE_ORDER), foldSeed=args.seed,
-            nFolds=3, identityRule="initial-left-fixed", hardStateRule="strict-three-state-MAP; tied maxima are N",
+            nFolds=args.n_folds, identityRule="initial-left-fixed", hardStateRule="strict-three-state-MAP; tied maxima are N",
             pCloserRule="unconditional probability of the physically reward-nearer target; distance ties are NaN",
             maskRule="All method fields are NaN outside cv_observation_mask; no states invented",
             sourceHashesJson=json.dumps(sources, sort_keys=True),
@@ -445,6 +448,8 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--folds", type=Path, help="Reuse an exact previous folds.csv for a convergence follow-up")
     parser.add_argument("--seed", type=int, default=SEED)
+    parser.add_argument("--n-folds", type=int, default=3,
+                        help="Whole-trial stratified folds; at least two and no more than the smallest condition cell")
     parser.add_argument("--cycles", type=int, default=4)
     parser.add_argument("--maxiter", type=int, default=80)
     parser.add_argument("--starts", type=int, default=1)
@@ -454,6 +459,8 @@ def main(argv=None):
     parser.add_argument("--profile-only", action="store_true")
     parser.add_argument("--profile-repeats", type=int, default=5)
     args = parser.parse_args(argv)
+    if args.n_folds < 2:
+        parser.error("--n-folds must be at least two")
     if min(args.cycles, args.maxiter, args.starts, args.jobs, args.profile_repeats) < 1:
         parser.error("Iteration, start, worker and repeat counts must be positive")
     args.output.mkdir(parents=True, exist_ok=True)

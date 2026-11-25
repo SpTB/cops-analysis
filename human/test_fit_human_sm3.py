@@ -43,6 +43,31 @@ def test_immutable_fold_record_refuses_replacement(tmp_path):
     assert path.read_bytes() == b"original"
 
 
+def test_two_fold_smallest_cell_keeps_one_training_and_one_test_trial(tmp_path):
+    counts = [2, 5, 7, 8, 8, 8]
+    data = dict(trial_idx=np.arange(4, 42), source_rows=np.arange(38),
+        background=np.repeat([1, 1, 1, 1, 1, -1], counts),
+        visibility=np.repeat([1., .6, .7, .8, .9, 1.], counts))
+    table = driver.assign_folds(data, n_folds=2)
+    assert set(table.fold) == {1, 2}
+    smallest = table[(table.backgroundNoiseLvl == 1) & (table.targetVisibility == 1)]
+    assert smallest.groupby("fold").size().to_dict() == {1: 1, 2: 1}
+    for fold in (1, 2):
+        assert (smallest.fold == fold).sum() == 1
+        assert (smallest.fold != fold).sum() == 1
+    path = tmp_path / "two_folds.csv"
+    table.to_csv(path, index=False, float_format="%.17g")
+    pd.testing.assert_frame_equal(table, driver.assign_folds(data, n_folds=2, existing=path))
+    with pytest.raises(ValueError, match="stratified"):
+        driver.assign_folds(data, n_folds=3)
+
+
+@pytest.mark.parametrize("n_folds", [0, 1, -1, 2.5, True])
+def test_invalid_fold_counts_are_rejected(n_folds):
+    with pytest.raises(ValueError, match="at least two"):
+        driver.assign_folds(dict(trial_idx=[1, 2]), n_folds=n_folds)
+
+
 def test_actual_saved_fold_csv_preserves_exact_condition_floats(tmp_path):
     fixture = Path(__file__).with_name("fixtures") / "t002_folds_roundtrip.csv"
     saved = pd.read_csv(fixture, float_precision="round_trip")

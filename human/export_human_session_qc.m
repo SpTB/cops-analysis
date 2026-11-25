@@ -1,4 +1,4 @@
-function report = export_human_session_qc(inputFile, outputDir)
+function report = export_human_session_qc(inputFile, outputDir, calibrationFiles)
 %EXPORT_HUMAN_SESSION_QC Export compact, reproducible human-session QC and CCGs.
 %   report = export_human_session_qc(sessionMatFile, reportOutputDirectory)
 % Raw files are opened read-only. No participant feedback or free text is
@@ -8,6 +8,7 @@ function report = export_human_session_qc(inputFile, outputDir)
 arguments
     inputFile {mustBeTextScalar}
     outputDir {mustBeTextScalar}
+    calibrationFiles = {}
 end
 inputFile = char(java.io.File(char(inputFile)).getCanonicalPath());
 outputDir = char(java.io.File(char(outputDir)).getCanonicalPath());
@@ -203,9 +204,14 @@ representativeGaze = vertcat(traceTables{:});
 writetable(representativeGaze, fullfile(outputDir, 'representative_gaze.csv'));
 validation = localValidationTable(ex);
 writetable(validation, fullfile(outputDir, 'validation.csv'));
+[calibrationEpochs, calibrationValidation] = localCalibrationEpochs(ex, selected, ...
+    inputFile, calibrationFiles);
+writetable(calibrationValidation, fullfile(outputDir, 'calibration_validation.csv'));
 
 report = struct();
 report.schema = 'cops-human-session-qc-v1';
+report.sessionSourcePath = inputFile;
+report.rawSourceSha256 = localHash(inputFile);
 report.nSavedTrials = height(trials);
 report.nCompletedMainTrials = nnz(selected);
 report.phaseCounts = localCounts(trials.runPhase);
@@ -235,6 +241,10 @@ report.native = struct('eyeSelection', 'mean', 'usesPerTrialEyeCal', true, ...
     sum(trials.nEyeSamples(selected)));
 report.rewardBlocks = unique(trials.jointBlock(selected))';
 report.validationPresentations = height(validation);
+report.validationScope = 'final embedded calibration only';
+report.calibrationEpochs = calibrationEpochs;
+report.calibrationPolicy = ['Per-trial recorded eyeCal is used for gaze reconstruction; ', ...
+    'companion EyeCal files supply validation summaries only and never replace trial calibrations.'];
 report.validationSummary = struct('nPresentations', height(validation), ...
     'medianRightRadialErrorDeg', median(validation.rightRadialErrorDeg, 'omitnan'), ...
     'medianLeftRadialErrorDeg', median(validation.leftRadialErrorDeg, 'omitnan'), ...
@@ -357,8 +367,13 @@ T = table(repmat(id, n, 1), repmat(double(trial.target_visibility), n, 1), ...
 end
 
 function T = localValidationTable(ex)
-T = table();
-if ~isfield(ex.eyeCal, 'validation') || ~isfield(ex.eyeCal.validation, 'summary'), return; end
+names = {'presentationIndex','targetXdeg','targetYdeg', ...
+    'rightRadialErrorDeg','leftRadialErrorDeg','rightSpreadXpx','rightSpreadYpx', ...
+    'leftSpreadXpx','leftSpreadYpx'};
+T = table('Size', [0 numel(names)], 'VariableTypes', repmat({'double'}, 1, numel(names)), ...
+    'VariableNames', names);
+if ~isfield(ex, 'eyeCal') || ~isfield(ex.eyeCal, 'validation') || ...
+        ~isfield(ex.eyeCal.validation, 'summary'), return; end
 S = ex.eyeCal.validation.summary;
 rows = cell(numel(S), 1);
 for i = 1:numel(S)
@@ -372,6 +387,85 @@ for i = 1:numel(S)
         'leftSpreadXpx','leftSpreadYpx'});
 end
 if ~isempty(rows), T = vertcat(rows{:}); end
+end
+
+function [epochs, allValidation] = localCalibrationEpochs(ex, selected, inputFile, files)
+% Validation evidence is associated with recorded calibration epochs only.
+% It is never copied into ex or any per-trial calibration used by analysis.
+if ischar(files), files = {files}; elseif isstring(files), files = cellstr(files); end
+assert(iscell(files) && all(cellfun(@(f) ischar(f) || isstring(f), files)), ...
+    'Calibration files must be an explicit text list.');
+sources = struct('file', inputFile, 'sha256', localHash(inputFile), 'eyeCal', ex.eyeCal);
+for i = 1:numel(files)
+    file = char(java.io.File(char(files{i})).getCanonicalPath());
+    assert(isfile(file), 'Companion EyeCal file is absent: %s', file);
+    loaded = load(file, 'ex', 'eyeCal');
+    if isfield(loaded, 'ex') && isfield(loaded.ex, 'eyeCal'), calibration = loaded.ex.eyeCal;
+    elseif isfield(loaded, 'eyeCal'), calibration = loaded.eyeCal;
+    else, error('export_human_session_qc:CalibrationSchema', 'No eyeCal in %s.', file); end
+    assert(isfield(calibration, 'native'), 'Expected a native human calibration record.');
+    native = calibration.native;
+    if isfield(native, 'screenPixelCoords')
+        expected = [0 0 double(ex.setup.screenRect(3:4)-ex.setup.screenRect(1:2))-1];
+        assert(isequal(double(native.screenPixelCoords(:)'), expected), ...
+            'Companion calibration display geometry differs from the session.');
+    end
+    if isfield(native, 'monitorWidthCm')
+        assert(abs(double(native.monitorWidthCm)-double(ex.setup.monitorWidth)) < 1e-6, ...
+            'Companion calibration monitor width differs from the session.');
+    end
+    if isfield(native, 'viewingDistanceCm')
+        assert(abs(double(native.viewingDistanceCm)-double(ex.setup.viewingDistance)) < 1e-6, ...
+            'Companion calibration viewing distance differs from the session.');
+    end
+    sources(end+1) = struct('file', file, 'sha256', localHash(file), 'eyeCal', calibration); %#ok<AGROW>
+end
+ids = find(selected);
+stamp = nan(size(ids));
+for i = 1:numel(ids)
+    trial = ex.Trials(ids(i));
+    if isfield(trial, 'eyeCal') && ~isempty(trial.eyeCal), calibration = trial.eyeCal;
+    else, calibration = ex.eyeCal; end
+    if isfield(calibration, 'native')
+        stamp(i) = localScalar(calibration.native, 'savedAtPTB', NaN);
+    end
+end
+levels = unique(stamp(isfinite(stamp)), 'stable');
+epochRows = cell(numel(levels), 1); validationRows = {};
+for epoch = 1:numel(levels)
+    trialIds = ids(stamp == levels(epoch));
+    matches = arrayfun(@(s) isfield(s.eyeCal, 'native') && ...
+        abs(localScalar(s.eyeCal.native, 'savedAtPTB', NaN)-levels(epoch)) < 1e-6, sources);
+    selectedSource = find(matches, 1, 'last');
+    V = localValidationTable(struct()); file = ''; sourceHash = '';
+    if ~isempty(selectedSource)
+        source = sources(selectedSource); file = source.file; sourceHash = source.sha256;
+        V = localValidationTable(struct('eyeCal', source.eyeCal));
+    end
+    summary = struct('epochId', epoch, 'calibrationSavedAtPTB', levels(epoch), ...
+        'calibrationFile', file, 'sourceSha256', sourceHash, ...
+        'rawSourceSha256', sources(1).sha256, 'firstOriginalTrialIndex', min(trialIds), ...
+        'lastOriginalTrialIndex', max(trialIds), 'originalTrialIndices', trialIds, ...
+        'nMainTrials', numel(trialIds), 'validationPresentations', height(V), ...
+        'medianRightRadialErrorDeg', NaN, 'medianLeftRadialErrorDeg', NaN, ...
+        'maxRightRadialErrorDeg', NaN, 'maxLeftRadialErrorDeg', NaN);
+    if ~isempty(V)
+        summary.medianRightRadialErrorDeg = median(V.rightRadialErrorDeg, 'omitnan');
+        summary.medianLeftRadialErrorDeg = median(V.leftRadialErrorDeg, 'omitnan');
+        summary.maxRightRadialErrorDeg = max(V.rightRadialErrorDeg);
+        summary.maxLeftRadialErrorDeg = max(V.leftRadialErrorDeg);
+        V.epochId = repmat(epoch, height(V), 1);
+        V.calibrationSavedAtPTB = repmat(levels(epoch), height(V), 1);
+        validationRows{end+1, 1} = V; %#ok<AGROW>
+    end
+    epochRows{epoch} = summary;
+end
+if isempty(epochRows), epochs = struct([]); else, epochs = vertcat(epochRows{:}); end
+allValidation = localValidationTable(struct());
+allValidation.epochId = zeros(0, 1); allValidation.calibrationSavedAtPTB = zeros(0, 1);
+if ~isempty(validationRows), allValidation = vertcat(validationRows{:}); end
+assert(sum([epochs.nMainTrials]) == numel(ids), ...
+    'Every selected main trial needs a recorded native calibration epoch.');
 end
 
 function bounds = localTextureBounds(ex)

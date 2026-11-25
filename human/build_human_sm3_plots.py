@@ -255,7 +255,11 @@ def ccg_limits(bootstrap):
     return max(-1.02, lo-padding), min(1.02, hi+padding)
 
 
-def plot_ccg(bootstrap, groups, checks, output):
+def figure_title(title, session_label=""):
+    return f"{session_label}\n{title}" if session_label else title
+
+
+def plot_ccg(bootstrap, groups, checks, output, session_label=""):
     limits = ccg_limits(bootstrap)
     for variant in VARIANTS:
         fig, axes = plt.subplots(2, 1, figsize=(11.2, 6.5), sharex=True,
@@ -293,13 +297,13 @@ def plot_ccg(bootstrap, groups, checks, output):
                          transform=axes[0].transAxes, color=GRAY)
         name = "sm3_ccg_filtered" if variant == "sm3_filtered" else "sm3_ccg_smoothed_sensitivity"
         title = "Held-out filtered SM3 states | primary" if variant == "sm3_filtered" else "Held-out smoothed SM3 states | sensitivity"
-        fig.suptitle(title, fontsize=14, fontweight="semibold")
+        fig.suptitle(figure_title(title, session_label), fontsize=14, fontweight="semibold")
         fig.supxlabel("Pointwise 95% whole-trial bootstrap intervals; no band with fewer than two supported trials.\n"
                       "Non-tracking/ties excluded; minimum target run 0.1 s; no bridging. Peaks are descriptive, not physiological latencies.", fontsize=8)
         save(fig, output, name)
 
 
-def plot_occupancy(summary, occupancy, groups, output):
+def plot_occupancy(summary, occupancy, groups, output, session_label=""):
     fig, axes = plt.subplots(2, 2, figsize=(11.2, 7.2), layout="constrained")
     x = np.arange(len(groups))
     labels = ["Clear" if np.isclose(row.background, -1) else f"{row.visibility:.1f}"
@@ -347,12 +351,12 @@ def plot_occupancy(summary, occupancy, groups, output):
     axes[1, 1].legend(fontsize=7.5)
     style(axes[1, 1], "Target visibility; Clear = no background", "Retained CCG steps / scored steps")
     axes[1, 1].set_title("D   Remaining support for CCG", loc="left")
-    fig.suptitle("SM3 state occupancy and retained tracking support", fontsize=14, fontweight="semibold")
+    fig.suptitle(figure_title("SM3 state occupancy and retained tracking support", session_label), fontsize=14, fontweight="semibold")
     fig.supxlabel("Occupancy precedes minimum-run selection. Dots are filtered-trial fractions; missing prediction steps are excluded from occupancy denominators.", fontsize=8)
     save(fig, output, "sm3_state_occupancy")
 
 
-def plot_representatives(representative, output):
+def plot_representatives(representative, output, session_label=""):
     require_columns(representative, ["trialIndex", "estimate", "visibility", "timeFromGoSec", "step",
                                      "modelGazeXpx", "modelGazeYpx", "targetLeftXpx", "targetLeftYpx",
                                      "targetRightXpx", "targetRightYpx", "pTLeft", "pTRight", "pNonTracking"],
@@ -382,14 +386,14 @@ def plot_representatives(representative, output):
         axes[0, column].set_title(f"Trial {int(trial)} | visibility {vis:.1f}", loc="left")
     axes[0, 0].legend(ncol=3, fontsize=7.1, loc="upper left")
     axes[2, 0].legend(ncol=3, fontsize=7.1, loc="upper left")
-    fig.suptitle("Representative held-out SM3 probabilities and prepared gaze", fontsize=14, fontweight="semibold")
+    fig.suptitle(figure_title("Representative held-out SM3 probabilities and prepared gaze", session_label), fontsize=14, fontweight="semibold")
     fig.supxlabel("Deterministic first background-present trial at each endpoint visibility; first 6 seconds.\n"
                   "Gaze is the model input: 5-Hz zero-phase filtering, short-blink interpolation and median step aggregation; it is not raw gaze.", fontsize=8)
     save(fig, output, "sm3_representative_states")
     return True
 
 
-def plot_runs(runs, occupancy, groups, output):
+def plot_runs(runs, occupancy, groups, output, session_label=""):
     if runs.empty:
         return pd.DataFrame()
     require_columns(runs, ["trialIndex", "estimate", "state", "durationSec"], "state_runs")
@@ -421,7 +425,7 @@ def plot_runs(runs, occupancy, groups, output):
         if not has_values:
             axis.text(.5, .5, "No target-MAP runs", ha="center", transform=axis.transAxes)
     axes[0].legend(ncol=2, fontsize=7.5, title="Target visibility")
-    fig.suptitle("Target-state dwell before CCG minimum-run selection", fontsize=14, fontweight="semibold")
+    fig.suptitle(figure_title("Target-state dwell before CCG minimum-run selection", session_label), fontsize=14, fontweight="semibold")
     fig.supxlabel("Descriptive run-weighted distributions, not independent observations. Dotted line: 0.1-s CCG minimum.\n"
                   "Durations use original step-center times plus the median step interval; neither gaps nor non-tracking runs are bridged.", fontsize=8)
     save(fig, output, "sm3_target_run_durations")
@@ -460,7 +464,7 @@ def descriptive_peaks(bootstrap, groups):
     return pd.DataFrame(records)
 
 
-def run(input_dir, fit_dir, output, repetitions=1000, seed=20261124):
+def run(input_dir, fit_dir, output, repetitions=1000, seed=20261124, session_label=""):
     input_dir, fit_dir, output = Path(input_dir).resolve(), Path(fit_dir).resolve(), Path(output).resolve()
     output.mkdir(parents=True, exist_ok=True)
     source_files = [input_dir / name for name in ("ccg_curves.csv", "ccg_trials.csv", "condition_groups.csv",
@@ -499,14 +503,14 @@ def run(input_dir, fit_dir, output, repetitions=1000, seed=20261124):
     state_summary.to_csv(output / "sm3_state_condition_summary.csv", index=False)
     peaks = descriptive_peaks(bootstrap, groups)
     peaks.to_csv(output / "sm3_ccg_descriptive_peaks.csv", index=False)
-    plot_ccg(bootstrap, groups, checks, output)
-    plot_occupancy(state_summary, occupancy, groups, output)
-    representative_plotted = plot_representatives(representative, output)
-    dwell = plot_runs(runs, occupancy, groups, output)
+    plot_ccg(bootstrap, groups, checks, output, session_label)
+    plot_occupancy(state_summary, occupancy, groups, output, session_label)
+    representative_plotted = plot_representatives(representative, output, session_label)
+    dwell = plot_runs(runs, occupancy, groups, output, session_label)
     if not dwell.empty:
         dwell.to_csv(output / "sm3_target_run_summary.csv", index=False)
     images = sorted(path.name for path in output.glob("sm3_*.png"))
-    summary = dict(schema="cops-human-sm3-plots-v1", nOriginalTrials=int(len(folds)), nConditions=int(len(groups)),
+    summary = dict(schema="cops-human-sm3-plots-v1", sessionLabel=session_label, nOriginalTrials=int(len(folds)), nConditions=int(len(groups)),
                    bootstrap=dict(repetitions=int(repetitions), seed=int(seed), unit="whole original trial within condition",
                                   includesTrialsWithoutCCG=True, pointwisePercentiles=[2.5, 97.5],
                                   minimumOriginalTrialSupportForInterval=2,
@@ -548,8 +552,9 @@ def main(argv=None):
     parser.add_argument("--output", required=True, type=Path, help="New plot directory; only sm3_* files are written")
     parser.add_argument("--bootstrap", type=int, default=1000)
     parser.add_argument("--seed", type=int, default=20261124)
+    parser.add_argument("--session-label", default="", help="Participant/session identity printed on every figure")
     args = parser.parse_args(argv)
-    summary = run(args.input, args.fit, args.output, args.bootstrap, args.seed)
+    summary = run(args.input, args.fit, args.output, args.bootstrap, args.seed, args.session_label)
     print(json.dumps(plain({key: summary[key] for key in ("nOriginalTrials", "nConditions", "bootstrap", "images")}), indent=2))
 
 

@@ -79,9 +79,9 @@ on its already-validated finite vector, without the optional toolbox.
 Optional held-out SM3 states
 ---------------------------
 
-For this all-two-target pilot, use the existing distance-gated three-state
-model directly. The animal/day workflow requires one-target calibration and
-is not appropriate for these 52 main trials. States identify the canonical
+For an all-two-target pilot, use the existing distance-gated three-state
+model directly. The animal/day workflow requires one-target calibration.
+Keep independently recorded sessions separate. States identify the canonical
 initially-left target, initially-right target, or non-tracking; identities
 stay fixed when targets cross. No raw MAT file is edited.
 
@@ -95,9 +95,14 @@ uses the saved display geometry. Hashes bind the input to its raw source.
 
 2. From the analysis Python environment (lqg-main/.venv on this machine):
 
-  python human/fit_human_sm3.py --input MODEL_INPUT_DIRECTORY/session_model_inputs.mat --raw-source FULL_SESSION_MAT_PATH --output FIT_DIRECTORY --cycles 128 --maxiter 160 --starts 3
+  python human/fit_human_sm3.py --input MODEL_INPUT_DIRECTORY/session_model_inputs.mat --raw-source FULL_SESSION_MAT_PATH --output FIT_DIRECTORY --expected-trials MAIN_TRIAL_COUNT --expected-conditions CONDITION_COUNT --n-folds 3 --cycles 128 --maxiter 160 --starts 3
 
-Three whole-trial folds are balanced within each background/visibility cell.
+Whole-trial folds are balanced within each background/visibility cell.
+The default is three folds; every cell needs at least that many trials.
+Use --n-folds 2 when the smallest cell has two trials, preserving all conditions
+and genuine held-out predictions. A two-trial cell then has only one training
+trial per fold and weak condition-specific parameter support. Do not duplicate
+trials, drop a condition or pool separate sessions silently to create folds.
 All sensory, motor, latency, switching and hazard parameters are learned from
 the training trials. Optimizer starts are selected separately for each fold
 using training likelihood only. The two-state container is initialization;
@@ -133,6 +138,27 @@ fixed; they do not propagate model-fitting or state-label uncertainty.
 Shared parameters without one-target calibration can be weakly
 identified in this small pilot. Hazard difficulty slopes have imposed signs;
 a monotonic occupancy trend is not an unconstrained model discovery.
+
+Repeating QC for another session
+-------------------------------
+
+The QC builder accepts --subject, --session-label and --analysis-date so titles
+and findings describe the actual session. Supply a sibling timing report with
+--timing-summary PATH_TO_TIMING_SUMMARY_JSON. The raw-source hash must match.
+The report derives phase counts, geometry, cadence, calibration, reward blocks,
+condition counts and descriptive findings from the exported session tables.
+
+When a session uses multiple calibration periods, supply the matching EyeCal
+MAT files explicitly as an optional third MATLAB argument:
+
+  export_human_session_qc('FULL_SESSION_MAT_PATH', 'OUTPUT_DIRECTORY', {'FIRST_EYECAL_MAT', 'SECOND_EYECAL_MAT'});
+
+Calibration epochs are matched by saved native calibration timestamps. The
+extra validation files supply validation summaries only; gaze reconstruction
+continues to use each trial's saved eyeCal. validation.csv describes the final
+embedded validation; calibration_validation.csv and calibrationEpochs retain
+the distinct matched periods and trial membership. Missing validation remains
+explicitly unavailable instead of being borrowed from an unrelated session.
 
 
 Recorded timing distributions

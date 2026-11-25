@@ -232,6 +232,22 @@ assert(numel(fold) == n && all(isfinite(fold)) && all(fold == round(fold)) && al
 for id = ids(:)'
     assert(numel(unique(fold(trial == id))) == 1, 'A whole trial appears in multiple held-out folds.');
 end
+assert(isfield(hmm.meta, 'nFolds'), 'Sidecar must record its actual whole-trial fold count.');
+nFolds = double(hmm.meta.nFolds);
+assert(isscalar(nFolds) && isfinite(nFolds) && nFolds == round(nFolds) && nFolds >= 2, ...
+    'At least two whole-trial CV folds are required.');
+assert(isequal(unique(fold(:))', 1:nFolds), ...
+    'Saved fold support differs from the recorded fold count.');
+background = double(input.trialMeta.backgroundNoiseLvl(:));
+visibility = double(input.trialMeta.targetVisibility(:));
+conditions = unique([background, visibility], 'rows');
+for c = 1:size(conditions, 1)
+    conditionIds = ids(background == conditions(c, 1) & visibility == conditions(c, 2));
+    conditionFolds = arrayfun(@(id) fold(find(trial == id, 1, 'first')), conditionIds);
+    assert(all(arrayfun(@(f) nnz(conditionFolds == f) > 0 && ...
+        nnz(conditionFolds ~= f) > 0, 1:nFolds)), ...
+        'Every condition needs held-out and training whole trials in every fold.');
+end
 assert(numel(hmm.tRelSec) == n, 'Missing original step times.');
 inputTime = double(input.tRelSec(:)); predictedTime = double(hmm.tRelSec(:));
 finite = isfinite(inputTime(inputRow)) & isfinite(predictedTime);
