@@ -65,3 +65,6 @@ __pycache__/
 
 /lqg-main/model_identification/family_identification_partial_reports/reports/
 /lqg-main/.venv-jax-gpu/
+
+# Small scientific-metadata fixture for exact CV fold round-trip regression.
+!human/fixtures/t002_folds_roundtrip.csv

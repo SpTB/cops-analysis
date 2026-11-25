@@ -6,7 +6,8 @@ raw MAT/EDF files unchanged, outside Git. Outputs belong under the project's
 output/human/<subject>/<session> directory, separate from data/human/.
 
 MATLAB R2023a+ with Signal Processing Toolbox is used for the established
-plotCCG2 filtering/correlation code. No HMM or model fitting is performed.
+plotCCG2 filtering/correlation code. The initial QC workflow does not fit a model;
+the optional SM3 workflow below estimates tracking states separately.
 The new native gaze branch uses tracker/PTB timestamps and per-trial optional
 pixel corrections; analog output compatibility was checked separately.
 
@@ -74,3 +75,102 @@ range compatibility function because this machine lacks Statistics Toolbox;
 that test support is not part of the deployed workflow or data computation.
 The production finite-time spread guard uses max-min, mathematically identical
 on its already-validated finite vector, without the optional toolbox.
+
+Optional held-out SM3 states
+---------------------------
+
+For this all-two-target pilot, use the existing distance-gated three-state
+model directly. The animal/day workflow requires one-target calibration and
+is not appropriate for these 52 main trials. States identify the canonical
+initially-left target, initially-right target, or non-tracking; identities
+stay fixed when targets cross. No raw MAT file is edited.
+
+1. Freeze inputs in MATLAB, using the paths set above:
+
+  export_human_sm3_inputs('FULL_SESSION_MAT_PATH', 'MODEL_INPUT_DIRECTORY');
+
+The export retains original trial and step identifiers, actual frame timing,
+standard 5Hz gaze preprocessing and all valid observations. Degree conversion
+uses the saved display geometry. Hashes bind the input to its raw source.
+
+2. From the analysis Python environment (lqg-main/.venv on this machine):
+
+  python human/fit_human_sm3.py --input MODEL_INPUT_DIRECTORY/session_model_inputs.mat --raw-source FULL_SESSION_MAT_PATH --output FIT_DIRECTORY --cycles 128 --maxiter 160 --starts 3
+
+Three whole-trial folds are balanced within each background/visibility cell.
+All sensory, motor, latency, switching and hazard parameters are learned from
+the training trials. Optimizer starts are selected separately for each fold
+using training likelihood only. The two-state container is initialization;
+all exported probabilities come from the fitted three-state model.
+
+Inspect fit_diagnostics.json and optimization_history.json before accepting a
+fit. Iteration limits do not establish convergence. For a longer run, preserve
+the existing directory and add --folds FIT_DIRECTORY/folds.csv with a NEW output
+directory. Configuration, folds and scientific source hashes are immutable
+within each fit directory. Checkpoints are local trusted joblib artifacts.
+
+3. Generate CCG tables in MATLAB:
+
+  export_human_sm3_ccg('FULL_SESSION_MAT_PATH', 'FIT_DIRECTORY/heldout_predictions.mat', 'STATE_CCG_DIRECTORY');
+
+4. Generate figures with numpy, pandas, scipy and matplotlib:
+
+  python human/build_human_sm3_plots.py --input STATE_CCG_DIRECTORY --fit FIT_DIRECTORY --output FIGURE_DIRECTORY
+
+The primary figure uses held-out filtered strict-MAP states. Non-tracking,
+ties and missing states are excluded; gaps are not bridged. A separate
+smoothed-state figure conditions on future gaze. CCG gaze remains filtered
+at 2Hz, with the same step timebase, minimum chunk duration and whole-trial
+aggregation as the initial QC. Occupancy tables retain raw MAP assignments
+before short tracking runs are removed, and report retained CCG support.
+
+These are descriptive state-conditioned associations. State inference uses
+the same gaze, and zero-phase gaze filtering introduces lookahead even for
+filtered posteriors. Cross-validation prevents fitting on the held-out trial;
+it does not make state selection independent of gaze or establish a neural
+latency. Trial bootstrap intervals hold fitted parameters and state estimates
+fixed; they do not propagate model-fitting or state-label uncertainty.
+Shared parameters without one-target calibration can be weakly
+identified in this small pilot. Hazard difficulty slopes have imposed signs;
+a monotonic occupancy trend is not an unconstrained model discovery.
+
+
+Recorded timing distributions
+-----------------------------
+
+Run from cops-analysis with NumPy, SciPy, pandas and Matplotlib available:
+
+  python human/build_human_timing_report.py "path/to/session.mat" "path/to/new/timing-output"
+
+For the t002 pilot, optional regression guards are:
+  --expect-main-active 101470 --expect-main-late 9295 --expect-main-missed-slots 10657
+
+The script reads the original MAT file and verifies its SHA256 again after
+analysis. It exports timing/indices only, not gaze samples or free text. It
+refuses an output directory inside the raw-data directory and preserves an
+existing completed timing report by requiring a new destination.
+
+Outputs include timing_distributions.png/.svg (primary),
+timing_localization.png/.svg (late events and schedule recovery), detailed
+flip_intervals.csv, go_step_transitions.csv, target_first_onsets.csv,
+timing_by_trial.csv, timing_quantiles.csv and two refresh-multiple tables.
+The refresh-multiple table reports separate percentages of all main active
+intervals and of late intervals. timing_summary.json records definitions,
+raw/code hashes, counts and quantiles.
+
+Scopes are explicit: all saved sync-active intervals, completed-main
+sync-active, GO-only, and GO-and-sync-active. The t002 reference 9,295 late
+intervals / 101,470 active intervals uses completed/scored main trials.
+An interval is late if it exceeds 1.5 times that trial's saved sync IFI.
+10,657 missed refresh slots is a separate quantity and is not a count of
+lost target steps. These are PTB/VBL software timestamps; the flat diode
+channels do not provide independent physical-onset verification.
+
+Target onsets use the first GO frame recording each saved frameStep value.
+The first target can already be present before GO. The interior target
+intervals, effective rate and schedule drift therefore start at the first
+newly advanced GO target (step 2 in t002), through step 540. The nominal
+30-Hz schedule is anchored there. Repeated frameStep values on adjacent
+refreshes are ordinary target holds. Zero skipped steps does not establish
+uniform timing: short/long intervals and subsequent schedule recovery can
+coexist with an overall rate close to 30 Hz.

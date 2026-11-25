@@ -93,6 +93,8 @@ CCGs, trial bootstrap intervals and a PDF report. It checks native sampling
 and clock compatibility before reusing the established CCG preprocessing.
 Use that entry point for human files; the older animal-discovery APIs still
 select Kaki/Lychee. No HMM or learning fit is required for the pilot report.
+The same human README documents an optional three-state SM3 fit with whole-trial
+cross-validation and CCGs conditioned on inferred tracking states.
 
 ## New empirical VL2 projects
 
