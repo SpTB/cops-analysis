@@ -12,6 +12,10 @@ function [xPx, yPx, tRel, tAbs, valid, eyeInfo] = reconstructEyePx(ex, T, useEye
 % ignored. Set
 % opts.eyeTimeAlignmentMode='legacyAuto' to use the older
 % TrialStartDatapixx/fallback-end logic directly.
+%
+% Native EyeLink recordings already contain display pixels. Their tracker
+% clock and per-trial optional pixel correction bypass the analog transform.
+% Native clock gaps and missing samples remain intact even with useEyeTime=false.
 
 xPx = zeros(0,1); yPx = zeros(0,1); tRel = zeros(0,1); tAbs = zeros(0,1); valid = false(0,1);
 eyeInfo = localEmptyEyeInfo();
@@ -34,6 +38,37 @@ if nS == 0
     return
 end
 
+% Native EyeLink branch, matching the human acquisition helper. Keep its
+% per-trial calibration override local so legacy analog exports are unchanged.
+if isfield(T.Eye, 'source') && strcmp(T.Eye.source, 'eyelink')
+    if isfield(T.Eye, 'n') && T.Eye.n == 0
+        return
+    end
+    if isfield(T, 'eyeCal') && ~isempty(T.eyeCal)
+        ex.eyeCal = T.eyeCal;
+    end
+    % The saved Eye.v is raw tracker output. Apply the online pixel correction
+    % once to this local copy, never analog gains, drift offsets or PCtr.
+    if isfield(ex, 'eyeCal') && isfield(ex.eyeCal, 'correction') && ...
+            ex.eyeCal.correction.enabled
+        c = ex.eyeCal.correction;
+        for eye = 1:2
+            rows = (eye-1)*3 + (1:2);
+            V(rows,:) = (V(rows,:) - c.offsetPx(eye,:)') .* ...
+                c.gain(eye,:)' + c.centerPx(:);
+        end
+    end
+    [xPx, yPx, eyeInfo] = localCombineBinocularEyes( ...
+        V(1,:)', V(2,:)', V(4,:)', V(5,:)', ex, opts);
+    trackerTime = T.Eye.t(1:nS);
+    tAbs = T.Eye.ptbStart + trackerTime(:) - T.Eye.trackerStart;
+    tRel = tAbs - T.TrialStart;
+    eyeInfo.timing = struct('modeUsed', 'eyelink', ...
+        'source', 'tracker_seconds', 'ptbAnchor', T.Eye.ptbStart);
+    valid = isfinite(xPx) & isfinite(yPx);
+    return
+end
+
 % Apply horizontal sign rule used online.
 horSign = 1;
 if isfield(ex, 'setup') && isfield(ex.setup, 'horEyeSign')
@@ -50,7 +85,7 @@ tRel = ((0:nS-1)' ./ fs); % time relative to trial start
 timingInfo = localEmptyTimingInfo();
 if useEyeTime && isfield(T.Eye, 't') && numel(T.Eye.t) >= nS
     tt = T.Eye.t(1:nS);
-    if all(isfinite(tt)) && range(tt) > 0
+    if all(isfinite(tt)) && (max(tt) - min(tt)) > 0
         tt = tt(:);
         [tRel, timingInfo] = localAlignEyeTime(ex, T, tt, opts);
     end

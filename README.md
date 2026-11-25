@@ -84,6 +84,16 @@ new project. Some old cache identities include absolute code paths; preserve the
 old cache rather than rewriting its identity. Reuse a compatible copied portable
 VL2 bundle explicitly with --inputs when starting a NEW project.
 
+## Human pilot recordings
+
+The native EyeLink reconstruction preserves calibrated pixels, per-trial
+corrections and tracker/PTB timestamps. The explicit-file pilot workflow in
+[human/README.txt](human/README.txt) produces QC tables, plotCCG2-based vector
+CCGs, trial bootstrap intervals and a PDF report. It checks native sampling
+and clock compatibility before reusing the established CCG preprocessing.
+Use that entry point for human files; the older animal-discovery APIs still
+select Kaki/Lychee. No HMM or learning fit is required for the pilot report.
+
 ## New empirical VL2 projects
 
 From lqg-main/notebooks, use the reusable workflow:
