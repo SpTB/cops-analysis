@@ -1,6 +1,81 @@
 Human session QC and vector CCG
 ===============================
 
+Standard participant report and notebook
+---------------------------------------
+
+Open human/generate_report.ipynb from the cops-analysis repository, or use:
+
+  from human.report_pipeline import generate_report
+  report_path = generate_report('t001')
+
+Recordings from the same participant on the same calendar date form one
+session. Different days get separate fits/reports; the return value is a PDF
+Path for one day or {ISO_date: Path} for multiple days. Select one explicitly
+with session_date='YYYY-MM-DD'. Recording/trial boundaries, calibration epochs
+and per-trial reward locations remain distinct within a daily session.
+
+Defaults discover the project containing data/human and output/human. Set
+COPS_PROJECT_ROOT or pass project_root=Path(...) if discovery is ambiguous.
+Reports publish to output/human/reports/<participant>_report.pdf for one day,
+or <participant>_<date>_report.pdf for multiple days. Supporting figures,
+tables, source hashes and manifests are stored under reports/<participant>/
+<report-version>/. Earlier report versions and scientific results are retained.
+COPS_REPORT_OUTPUT_DIR and COPS_REPORT_CACHE_DIR (or output_dir/cache_dir)
+override those locations; COPS_REPORT_ANALYSIS_DATE controls the report date.
+PDFs, versioned supporting artifacts, and a notebook template snapshot are
+also mirrored by default to Documents/cops-results/human/reports. Override
+mirror_dir or COPS_REPORT_MIRROR_DIR; mirror_dir=False disables mirroring.
+Each results root has a convenient generate_report.ipynb snapshot; the editable
+source remains human/generate_report.ipynb in this analysis repository.
+Set COPS_ANALYSIS_ROOT if a copied notebook cannot locate the source checkout.
+Complete rendered versions are reused by hash without rebuilding. Tampered or
+partial existing versions are preserved and rejected instead of overwritten.
+
+  plan = generate_report('t001', dry_run=True)
+
+The nonmutating plan lists raw files, duplicate resolution, same-day grouping,
+trial counts and scientific stages to reuse/compute. Only compatible caches
+with matching sources, scientific settings, trial mapping and hashes are used.
+Completed fits must pass convergence checks before reuse/publication. Layout
+or report-statistics changes do not refit SM3. Missing stages run the existing
+MATLAB exporters and authentic CPU/Numba SM3 workflow; a fresh fit can take time.
+No acquisition/legacy files or raw MAT/EDF recordings are changed.
+
+The report order is coverage, clock quality, two SM3 fit/parameter pages,
+SM3-based CCG, illustrative native gaze, reward-nearer selection, tracking-state
+gaze bias, validation details for each calibration epoch, and methods. Motion
+coherence and target visibility are labeled separately; these pilot recordings
+vary target visibility while saved motion coherence is 1.
+
+Selection uses held-out filtered strict-MAP tracking labels and separately
+detected target-entry events. Events enter exactly one zone from outside at
+onset to inside at landing; this does not establish uniquely targeted landings
+or behavioral intent. Native detector settings are fixed and documented, with
+all exclusions/denominators exported. The primary event definition is retained
+alongside an explicitly separate peak-speed <=1000 deg/s sensitivity; that is
+an operational QC check, not a validated physiological cutoff. Tracking bias
+is signed native gaze error relative to the current tracked target projected
+toward reward, with screen-center and geometric reward-specific controls;
+there is no latency correction or causal interpretation.
+
+Numerical/report Python 3.11+ needs NumPy, SciPy, pandas, Matplotlib and joblib. The
+notebook additionally needs Jupyter/ipykernel (nbformat/nbclient for automated
+execution). PDF rendering needs ReportLab and Pillow; the pipeline probes the
+selected/current Python and the optional Codex bundled PDF runtime. Override
+python_executable, pdf_python or matlab_executable when needed. MATLAB R2023a+
+and Signal Processing Toolbox are needed only for missing export stages; the
+existing analysis environment supplies the fitting dependencies.
+
+Frozen sidecars retain historical absolute input paths as provenance. Complete
+cached reports/CCGs can be reused by hash after relocation. Rebuilding a missing
+CCG from a relocated old sidecar still requires its recorded input path to
+resolve; the pipeline stops clearly instead of rewriting the sidecar or
+silently fitting again. New pipeline outputs use stable project cache paths.
+
+Legacy standalone entry points
+-----------------------------
+
 This workflow supports the native EyeLink human pilot recording format. Keep
 raw MAT/EDF files unchanged, outside Git. Outputs belong under the project's
 output/human/<subject>/<session> directory, separate from data/human/.

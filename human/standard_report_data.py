@@ -1,0 +1,684 @@
+"""Prepare portable participant-report data from frozen human analysis outputs.
+
+This module does not fit models or modify completed analyses. It reads compact
+QC tables and frozen SM3 results. Optional calibration MAT reads are restricted
+to the already-computed numeric validation summaries, never eye-sample streams.
+"""
+from __future__ import annotations
+
+from copy import deepcopy
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from scipy.io import loadmat
+
+try:
+    from .build_human_qc_report import COLORS, GRAY, INK, boolean, style, save
+except ImportError:
+    from build_human_qc_report import COLORS, GRAY, INK, boolean, style, save
+
+
+def _sha(path):
+    with Path(path).open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _plain(value):
+    if isinstance(value, dict):
+        return {str(k): _plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple, np.ndarray)):
+        return [_plain(v) for v in value]
+    if isinstance(value, np.generic):
+        return _plain(value.item())
+    if isinstance(value, Path):
+        return str(value)
+    if isinstance(value, float) and not np.isfinite(value):
+        return None
+    return value
+
+
+def _json(path, value):
+    Path(path).write_text(json.dumps(_plain(value), indent=2, allow_nan=False) + "\n", encoding="utf-8")
+
+
+def _load_json(path):
+    return json.loads(Path(path).read_text(encoding="utf-8-sig"))
+
+
+def _records(value):
+    return value if isinstance(value, list) else ([value] if value else [])
+
+
+def _recording_date(recording):
+    """A session is one participant/day; multiple raw recordings may share it."""
+    candidates = [recording.get(name, "") for name in
+                  ("recording_date", "session_date", "recorded_start", "recording_start", "session_id")]
+    metrics = Path(recording["qc_dir"]) / "report_metrics.json"
+    if metrics.is_file():
+        candidates.append(_load_json(metrics).get("session_label", ""))
+    for candidate in candidates:
+        match = re.search(r"(?<!\d)(20\d{2})[-.](\d{2})[-.](\d{2})(?!\d)", str(candidate))
+        if match:
+            from datetime import date
+            return date(*map(int, match.groups())).isoformat()
+    raise ValueError("Provide each raw recording's recording_date; do not substitute the analysis date")
+
+
+def _attach_reward_centers(trials, input_file):
+    meta = loadmat(input_file, variable_names=["trialMeta"], simplify_cells=True)["trialMeta"]
+    ids = np.atleast_1d(meta["trialIdx"]).astype(int)
+    centers = np.asarray(meta["rewardCenterPx"], float).reshape(-1, 2)
+    if len(ids) != len(centers) or len(set(ids)) != len(ids) or set(ids) != set(trials.trialIndex):
+        raise ValueError("Frozen physical reward centers lack an exact trial mapping")
+    if not np.isfinite(centers).all():
+        raise ValueError("Missing physical reward center in frozen model input")
+    physical = pd.DataFrame(dict(trialIndex=ids, rewardCenterDisplayXpx=centers[:, 0], rewardCenterDisplayYpx=centers[:, 1]))
+    return trials.merge(physical, on="trialIndex", validate="one_to_one").sort_values("trialIndex").reset_index(drop=True)
+
+
+def _num(value, digits=2):
+    return f"{float(value):.{digits}f}" if value is not None and np.isfinite(float(value)) else "NA"
+
+
+def _fold_policy_prose(bundle, n_sessions, n_recordings):
+    """Describe the frozen policy, never infer recording balance from pooling."""
+    settings = bundle.get("scientific_settings", {})
+    policy = settings.get("fold_policy", "condition_balanced")
+    note = str(settings.get("fold_policy_note", "")).strip()
+    if policy == "recording_condition_balanced" and n_sessions == 1 and n_recordings > 1:
+        paragraph = "Whole-trial folds are balanced by recording and condition within this one-day session; held-out trials do not test a new recording or day."
+        methods = "Whole-trial folds are frozen before fitting. Where multiple recordings are pooled, recording-by-condition counts are balanced within the one-day session; this evaluates held-out trials within included recordings, not a new recording or day."
+    elif policy == "recording_condition_balanced" and n_recordings > 1:
+        paragraph = "Whole-trial folds are balanced by recording and condition within the included sessions; held-out trials do not test a new recording or day."
+        methods = "Whole-trial folds are frozen before fitting and balanced by recording and condition. This evaluates held-out trials within included recordings, not a new recording or day."
+    else:
+        paragraph = "Whole-trial folds are balanced by condition within the included recording(s); held-out trials do not test a new recording or day."
+        methods = "Whole-trial folds are frozen before fitting and balanced by condition. This evaluates held-out trials within included recordings, not a new recording or day."
+        if note:
+            detail = note.rstrip(".") + "."
+            paragraph += " " + detail
+            methods += " " + detail
+    return paragraph, methods
+
+
+def _weighted_finite(native):
+    counts = np.asarray([r["nEyeSamplesMain"] for r in native], float)
+    fractions = np.asarray([r["weightedFiniteFractionMain"] for r in native], float)
+    if np.any(counts <= 0) or np.any(~np.isfinite(fractions)) or np.any((fractions < 0) | (fractions > 1)):
+        raise ValueError("Invalid native sample denominators/fractions")
+    return float(np.sum(counts * fractions) / counts.sum()), int(counts.sum())
+
+
+def _sum_histograms(qcs):
+    out = deepcopy(qcs[0]["timingHistograms"])
+    for q in qcs[1:]:
+        h = q["timingHistograms"]
+        for name in ("flipIntervalEdgesMs", "eyeIntervalEdgesMs"):
+            if not np.array_equal(out[name], h[name]):
+                raise ValueError("Histogram edges differ; never sum incompatible bins")
+        for name in ("flipIntervalCounts", "eyeIntervalCounts"):
+            out[name] = (np.asarray(out[name]) + np.asarray(h[name])).tolist()
+        for name in ("nFlipIntervals", "nEyeIntervals", "flipIntervalsOutsideBins", "eyeIntervalsOutsideBins"):
+            out[name] += h[name]
+    return out
+
+
+def _load_mapping(bundle, session_tables):
+    path = bundle["sm3"].get("mapping_file")
+    if path:
+        mapping = pd.read_csv(path, float_precision="round_trip", dtype={"sessionLabel": str})
+        required = {"globalTrialIndex", "sessionIndex", "originalTrialIndex"}
+        if not required.issubset(mapping):
+            raise ValueError("Pooled mapping is missing explicit source keys")
+    elif len(session_tables) == 1:
+        table = session_tables[0]
+        ids = table.loc[boolean(table.selectedForCCG), "trialIndex"].astype(int)
+        mapping = pd.DataFrame(dict(globalTrialIndex=ids, sessionIndex=1, originalTrialIndex=ids))
+    else:
+        raise ValueError("Multiple sessions require an explicit global/source mapping")
+    if mapping.globalTrialIndex.duplicated().any() or mapping.duplicated(["sessionIndex", "originalTrialIndex"]).any():
+        raise ValueError("Duplicate global/source trial keys")
+    return mapping.sort_values("globalTrialIndex").reset_index(drop=True)
+
+
+def _pool_trials(tables, mapping, session_ids):
+    rows = []
+    for i, (table, session_id) in enumerate(zip(tables, session_ids), 1):
+        chosen = table.loc[boolean(table.selectedForCCG)].copy()
+        part = mapping[mapping.sessionIndex == i]
+        if set(part.originalTrialIndex) != set(chosen.trialIndex):
+            raise ValueError("QC selected trials and pooled mapping disagree")
+        chosen = chosen.rename(columns={"trialIndex": "originalTrialIndex"}).merge(
+            part[["globalTrialIndex", "originalTrialIndex"]], on="originalTrialIndex", validate="one_to_one")
+        chosen["trialIndex"] = chosen.globalTrialIndex.astype(int)
+        chosen["sessionIndex"], chosen["sessionId"] = i, session_id
+        rows.append(chosen)
+    result = pd.concat(rows, ignore_index=True).sort_values("trialIndex")
+    if len(result) != len(mapping):
+        raise ValueError("Not every mapped main trial survived QC assembly")
+    for field, source in (("background", "background"), ("visibility", "visibility")):
+        if source in mapping:
+            expected = mapping.set_index("globalTrialIndex").loc[result.trialIndex, source].to_numpy()
+            if not np.array_equal(result[field], expected):
+                raise ValueError("QC conditions disagree with pooled source mapping")
+    return result.reset_index(drop=True)
+
+
+def _session_lines(ax, trials):
+    for _, part in trials.groupby("sessionIndex", sort=True):
+        first, last = part.trialIndex.min(), part.trialIndex.max()
+        if first != trials.trialIndex.min():
+            ax.axvline(first - .5, color=GRAY, linestyle="--", linewidth=.85, alpha=.8)
+        ax.text((first + last) / 2, .98, "Recording " + str(part.sessionId.iloc[0]), transform=ax.get_xaxis_transform(),
+                ha="center", va="top", fontsize=7, color=GRAY)
+
+
+def _qc_figures(trials, groups, qc, out, identity):
+    labels = ["Clear" if r.background == -1 else f"{r.visibility:.1f}" for r in groups.itertuples()]
+    colors = ["#263c49" if r.background == -1 else COLORS.get(round(r.visibility, 1), GRAY) for r in groups.itertuples()]
+    fig, axes = plt.subplots(2, 2, figsize=(11.2, 6.7), layout="constrained")
+    axes[0, 0].bar(np.arange(len(groups)), groups.nTrialsRequested, color=colors, width=.64)
+    axes[0, 0].set_xticks(np.arange(len(groups)), labels)
+    style(axes[0, 0], "Target visibility; Clear = no background", "Main trials")
+    axes[0, 0].set_title("A   Condition coverage", loc="left")
+    axes[0, 1].plot(trials.trialIndex, 100 * trials.goValidFraction, "o-", color="#137b83", markersize=3, linewidth=1)
+    axes[0, 1].set_ylim(max(0, 100 * trials.goValidFraction.min() - .25), 100.08)
+    style(axes[0, 1], "Analysis trial index", "Valid GO gaze (%)")
+    axes[0, 1].set_title("B   Either-eye sample support", loc="left")
+    axes[1, 0].plot(trials.trialIndex, trials.pointsEarned, "o-", color="#ad7334", markersize=3, linewidth=1)
+    style(axes[1, 0], "Analysis trial index", "Task points earned")
+    axes[1, 0].set_title("C   Per-trial reward", loc="left")
+    _session_lines(axes[0, 1], trials); _session_lines(axes[1, 0], trials)
+    for i, row in enumerate(groups.itertuples()):
+        part = trials[(trials.background == row.background) & (trials.visibility == row.visibility)]
+        axes[1, 1].scatter(i + np.linspace(-.12, .12, len(part)), part.medianNearestTargetDistanceDeg,
+                           s=18, color=colors[i], alpha=.75)
+        axes[1, 1].plot([i - .23, i + .23], [part.medianNearestTargetDistanceDeg.median()] * 2,
+                        color=colors[i], linewidth=2.2)
+    axes[1, 1].set_xticks(np.arange(len(groups)), labels)
+    style(axes[1, 1], "Target visibility; Clear = no background", "Nearest-target distance (deg)")
+    axes[1, 1].set_title("D   Median per-trial geometric error", loc="left")
+    fig.suptitle(identity + " | Coverage and descriptive performance", fontsize=14, fontweight="semibold")
+    save(fig, out, "qc_overview")
+    fig, axes = plt.subplots(2, 2, figsize=(11.2, 6.7), layout="constrained")
+    h = qc["timingHistograms"]
+    edges = np.asarray(h["flipIntervalEdgesMs"]); counts = np.asarray(h["flipIntervalCounts"])
+    axes[0, 0].bar((edges[:-1] + edges[1:]) / 2, counts, width=np.diff(edges) * .95, color="#187f87")
+    axes[0, 0].set_yscale("log"); axes[0, 0].set_xlim(0, min(60, edges[-1]))
+    axes[0, 0].axvline(1000 / qc["savedRefreshRateHz"], color="#bd6d3c", linestyle="--", label="Saved refresh estimate")
+    axes[0, 0].axvline(1000 * trials.recordedRefreshIntervalSec.median(), color=INK, linestyle=":", label="Recorded sync interval")
+    axes[0, 0].legend(fontsize=7.5)
+    axes[0, 0].text(.98, .64, "View: 0-60 ms; longer intervals\nremain visible in panel B", transform=axes[0, 0].transAxes, ha="right", fontsize=7.5, color=GRAY)
+    style(axes[0, 0], "Recorded interval between flips (ms)", "Intervals (log scale)")
+    axes[0, 0].set_title("A   Realized display cadence", loc="left")
+    axes[0, 1].plot(trials.trialIndex, 1000 * trials.maxFlipIntervalSec, "o-", markersize=3, color="#bb633b")
+    style(axes[0, 1], "Analysis trial index", "Longest recorded flip interval (ms)")
+    axes[0, 1].set_title("B   Long display intervals", loc="left")
+    axes[1, 0].bar(trials.trialIndex, trials.missedRefreshes, color="#b6793c", width=.8)
+    style(axes[1, 0], "Analysis trial index", "Missed refresh slots (saved diagnostic)")
+    axes[1, 0].set_title("C   Cadence flags by trial", loc="left")
+    _session_lines(axes[0, 1], trials); _session_lines(axes[1, 0], trials)
+    edges = np.asarray(h["eyeIntervalEdgesMs"]); counts = np.asarray(h["eyeIntervalCounts"])
+    axes[1, 1].bar((edges[:-1] + edges[1:]) / 2, counts, width=np.diff(edges) * .95, color="#5269a0")
+    axes[1, 1].set_yscale("log"); axes[1, 1].set_xlim(0, 6)
+    style(axes[1, 1], "Native tracker sample interval (ms)", "Intervals (log scale)")
+    axes[1, 1].set_title("D   Native EyeLink timing", loc="left")
+    fig.suptitle("Timing quality | keep observed clocks separate from metadata", fontsize=14, fontweight="semibold")
+    save(fig, out, "timing_quality")
+
+
+def _timing_data(sessions, qcs, trials):
+    intervals, onset, drift, sources = [], [], [], []
+    for i, (s, qc) in enumerate(zip(sessions, qcs), 1):
+        directory = s.get("timing_dir")
+        if not directory or not (Path(directory) / "timing_summary.json").is_file():
+            continue
+        directory = Path(directory); summary = _load_json(directory / "timing_summary.json")
+        if summary["provenance"]["rawSha256"] != qc["rawSourceSha256"]:
+            raise ValueError("Timing/QC source hashes differ")
+        ids = trials.loc[trials.sessionIndex == i, "originalTrialIndex"]
+        frame = pd.read_csv(directory / "flip_intervals.csv", usecols=["trialIndex", "syncActive", "intervalSec", "lateRelativeToSavedSync", "missedRefreshSlots"])
+        frame = frame[frame.trialIndex.isin(ids) & boolean(frame.syncActive)]
+        intervals.extend(frame.intervalSec.to_numpy())
+        source = dict(sessionId=s["session_id"], nActiveIntervals=len(frame), nLateIntervals=int(boolean(frame.lateRelativeToSavedSync).sum()),
+                      missedRefreshSlots=int(frame.missedRefreshSlots.sum()), summaryPath=str(directory / "timing_summary.json"))
+        target = pd.read_csv(directory / "target_first_onsets.csv", usecols=["trialIndex", "interiorInterval", "nextOnsetIntervalMs"])
+        target = target[target.trialIndex.isin(ids) & boolean(target.interiorInterval)]
+        onset.extend(target.nextOnsetIntervalMs[np.isfinite(target.nextOnsetIntervalMs)].to_numpy())
+        t = pd.read_csv(directory / "timing_by_trial.csv")
+        t = t[t.trialIndex.isin(ids)]
+        drift.extend(t.finalScheduleDriftMs.to_numpy())
+        source["maximumPositiveScheduleDriftMs"] = float(t.maxPositiveScheduleDriftMs.max())
+        source["maximumFinalScheduleDriftMs"] = float(t.finalScheduleDriftMs.max())
+        sources.append(source)
+    return dict(sources=sources, nSourcesSupplied=len(sources), nSourcesExpected=len(sessions),
+                allSourcesSupplied=len(sources) == len(sessions), nActiveIntervals=len(intervals),
+                nLateIntervals=sum(s["nLateIntervals"] for s in sources),
+                medianActiveIntervalMs=float(1000 * np.median(intervals)) if intervals else None,
+                nInteriorTargetIntervals=len(onset), medianInteriorTargetIntervalMs=float(np.median(onset)) if onset else None,
+                medianFinalScheduleDriftMs=float(np.median(drift)) if drift else None,
+                maximumPositiveScheduleDriftMs=max((s["maximumPositiveScheduleDriftMs"] for s in sources), default=None))
+
+
+def _epoch_data(sessions, qcs, mapping):
+    epochs, validations = [], []
+    for session_index, (session, qc) in enumerate(zip(sessions, qcs), 1):
+        path = Path(session["qc_dir"]) / "calibration_validation.csv"
+        source_validation = pd.read_csv(path, float_precision="round_trip")
+        for original in _records(qc.get("calibrationEpochs")):
+            epoch = deepcopy(original); epoch["sourceEpochId"] = original["epochId"]
+            epoch["epochId"] = len(epochs) + 1; epoch["sessionIndex"] = session_index
+            epoch["sessionId"] = session["session_id"]
+            ids = mapping[(mapping.sessionIndex == session_index) & mapping.originalTrialIndex.isin(original["originalTrialIndices"])].globalTrialIndex.astype(int).tolist()
+            if len(ids) != original["nMainTrials"]:
+                raise ValueError("Calibration coverage does not match pooled source mapping")
+            epoch["globalTrialIndices"] = ids
+            table = source_validation[source_validation.epochId == original["epochId"]].copy()
+            if len(table) != original["validationPresentations"]:
+                raise ValueError("Calibration presentation count differs from QC metadata")
+            table["epochId"] = epoch["epochId"]; table["sessionId"] = session["session_id"]
+            epochs.append(epoch); validations.append(table)
+    return epochs, pd.concat(validations, ignore_index=True) if validations else pd.DataFrame()
+
+
+def _calibration_vectors(epoch, validation):
+    """Read only compact numeric validation summaries, not calibration eye data."""
+    path = Path(epoch["calibrationFile"])
+    if not path.is_file():
+        return pd.DataFrame()
+    if _sha(path) != epoch["sourceSha256"]:
+        raise ValueError("Calibration source hash differs from frozen QC evidence")
+    ex = loadmat(path, variable_names=["ex"], simplify_cells=True)["ex"]
+    summaries = np.atleast_1d(ex["eyeCal"]["validation"]["summary"])
+    if len(summaries) != len(validation):
+        raise ValueError("Calibration source/derived validation counts differ")
+    rows = []
+    for index, summary in enumerate(summaries, 1):
+        target = np.asarray(summary["targetDeg"], float).reshape(2)
+        error = np.asarray(summary["errorDeg"], float).reshape(2, 2)
+        gaze = np.asarray(summary["gazeDeg"], float).reshape(2, 2)
+        radial = np.asarray(summary["radialErrorDeg"], float).reshape(2)
+        if not np.allclose(gaze - target, error, equal_nan=True, atol=1e-10):
+            raise ValueError("Signed validation error is inconsistent with saved target/gaze means")
+        if not np.allclose(np.linalg.norm(error, axis=1), radial, equal_nan=True, atol=1e-10):
+            raise ValueError("Signed/radial validation errors disagree")
+        reference = validation.loc[validation.presentationIndex == index]
+        if len(reference) != 1:
+            raise ValueError("Missing/duplicate calibration presentation")
+        reference = reference.iloc[0]
+        if not np.allclose([reference.targetXdeg, reference.targetYdeg], target, atol=1e-9):
+            raise ValueError("Calibration validation target differs from frozen CSV")
+        if not np.allclose([reference.rightRadialErrorDeg, reference.leftRadialErrorDeg], radial, atol=1e-9):
+            raise ValueError("Calibration errors differ from frozen CSV")
+        for eye, name in enumerate(("right", "left")):
+            rows.append(dict(epochId=epoch["epochId"], sessionId=epoch["sessionId"], presentationIndex=index,
+                eye=name, targetXdeg=target[0], targetYdeg=target[1], gazeXdeg=gaze[eye, 0], gazeYdeg=gaze[eye, 1],
+                errorXdeg=error[eye, 0], errorYdeg=error[eye, 1], radialErrorDeg=radial[eye],
+                nSamples=int(np.asarray(summary["nSamples"]).reshape(2)[eye])))
+    return pd.DataFrame(rows)
+
+
+def _calibration_figure(epoch, validation, vectors, out, name):
+    fig, axes = plt.subplots(2, 2, figsize=(11.2, 7.4), layout="constrained")
+    targets = validation[["targetXdeg", "targetYdeg"]].drop_duplicates().sort_values(["targetYdeg", "targetXdeg"])
+    point_ids = {tuple(row): i + 1 for i, row in enumerate(targets.to_numpy())}
+    for j, (eye, color) in enumerate((("right", "#315b9c"), ("left", "#c86a46"))):
+        ax = axes[0, j]
+        if len(vectors):
+            v = vectors[vectors.eye == eye]
+            ax.scatter(v.targetXdeg, v.targetYdeg, marker="+", color=INK, s=36, label="Validation target")
+            ax.quiver(v.targetXdeg, v.targetYdeg, v.errorXdeg, v.errorYdeg, color=color,
+                      angles="xy", scale_units="xy", scale=1, width=.0035, alpha=.75)
+            ax.scatter(v.gazeXdeg, v.gazeYdeg, s=9, color=color, alpha=.7, label="Saved mean gaze")
+            for point, location in point_ids.items():
+                ax.annotate(str(location), point, xytext=(4, -5), textcoords="offset points", fontsize=5.5, color=INK)
+            ax.legend(fontsize=7.3, loc="upper right")
+        else:
+            ax.scatter(validation.targetXdeg, validation.targetYdeg, c=validation[eye + "RadialErrorDeg"], cmap="viridis", s=30)
+            ax.text(.02, .02, "Signed summary unavailable; colors show radial error", transform=ax.transAxes, fontsize=7)
+        ax.set_aspect("equal", adjustable="datalim"); ax.invert_yaxis()
+        style(ax, "Display X (deg)", "Display Y (deg; down positive)")
+        ax.set_title(f"{'A' if j == 0 else 'B'}   {eye.capitalize()} eye: measured target-to-gaze offsets", loc="left")
+    for eye, color, offset in (("right", "#315b9c", -.13), ("left", "#c86a46", .13)):
+        x = np.asarray([point_ids[(r.targetXdeg, r.targetYdeg)] for r in validation.itertuples()])
+        axes[1, 0].scatter(x + offset, validation[eye + "RadialErrorDeg"], s=13, color=color, alpha=.6, label=eye.capitalize())
+        axes[1, 1].plot(validation.presentationIndex, validation[eye + "RadialErrorDeg"], "o-", markersize=2.5, linewidth=.8, color=color, label=eye.capitalize())
+    axes[1, 0].set_xticks(range(1, len(targets) + 1)); axes[1, 0].tick_params(axis="x", labelsize=6.5)
+    style(axes[1, 0], "Validation location (Y, then X order; all repeated presentations)", "Radial error (deg)")
+    axes[1, 0].set_title("C   Per-location error distributions", loc="left"); axes[1, 0].legend(fontsize=8)
+    style(axes[1, 1], "Presentation order", "Radial error (deg)")
+    axes[1, 1].set_title("D   Every validation presentation", loc="left"); axes[1, 1].legend(fontsize=8)
+    fig.suptitle(f"Calibration epoch {epoch['epochId']} | {Path(epoch['calibrationFile']).name}", fontsize=14, fontweight="semibold")
+    fig.supxlabel("Arrows show saved mean-gaze errors at their actual size; these are calibration validation results, not task-tracking precision.", fontsize=8.2)
+    save(fig, out, name)
+
+
+def _calibration_pages(epochs, validation, output, relative):
+    pages, vectors_all = [], []
+    for epoch in epochs:
+        table = validation[validation.epochId == epoch["epochId"]].copy()
+        vectors = _calibration_vectors(epoch, table)
+        if len(vectors):
+            vectors_all.append(vectors)
+        name = f"calibration_epoch_{epoch['epochId']}"
+        _calibration_figure(epoch, table, vectors, output, name)
+        stats = []
+        for eye in ("right", "left"):
+            errors = table[eye + "RadialErrorDeg"].dropna()
+            stats.append([eye.capitalize(), len(errors), _num(errors.median()), _num(errors.quantile(.95)), _num(errors.max()),
+                          _num(table[eye + "SpreadXpx"].median()), _num(table[eye + "SpreadYpx"].median())])
+        ids = epoch["globalTrialIndices"]
+        pages.append(dict(title=f"Calibration epoch {epoch['epochId']}: {Path(epoch['calibrationFile']).name}",
+            figure=f"{relative}/{name}.png", figure_height=340,
+            caption=f"Recording {epoch['sessionId']}; {len(table)} presentations. Applied to {len(ids)} main trials (analysis indices {min(ids)}-{max(ids)}); original source indices {epoch['firstOriginalTrialIndex']}-{epoch['lastOriginalTrialIndex']}.",
+            paragraphs=["Each eye retains its own measured offset and radial error. Repeated location measurements remain separate. Later calibrations are not retroactively applied to earlier trials."],
+            table=[["Eye", "Valid n", "Median error (deg)", "95th pct (deg)", "Max (deg)", "Median SD X (px)", "Median SD Y (px)"]] + stats,
+            column_widths=[44, 42, 83, 72, 60, 98, 100]))
+    return pages, pd.concat(vectors_all, ignore_index=True) if vectors_all else pd.DataFrame()
+
+
+def _map_state(probability):
+    a, b, c = np.moveaxis(np.asarray(probability), -1, 0)
+    state = np.zeros(a.shape, dtype=int)
+    state[(a > b) & (a > c)] = 1; state[(b > a) & (b > c)] = 2
+    return state
+
+
+def _training_objective(model, result):
+    data = model["sensory_model"]["_data"]
+    weights = [int(data["mask"][fit["train_rows"]].sum()) for fit in result["condition_fits"]]
+    return float(np.average([fit["train_nll_per_obs"] for fit in result["condition_fits"]], weights=weights))
+
+
+def _fit_data(sm3):
+    import joblib
+    root = Path(sm3["fit_dir"]); model = joblib.load(root / "sm3_model.joblib")
+    config = _load_json(root / "fit_config.json"); diagnostic = _load_json(root / "fit_diagnostics.json")
+    if config["input_export_sha256"] != _sha(sm3["input_file"]) or config["raw_source_sha256"] != _sha(sm3["source_file"]):
+        raise ValueError("Frozen fit/input/source provenance mismatch")
+    parameters = pd.read_csv(root / "parameters_by_fold_condition.csv", float_precision="round_trip")
+    folds = pd.read_csv(root / "folds.csv", float_precision="round_trip")
+    history, starts_audit = [], []
+    score = np.asarray(model["cv_observation_mask"], bool)
+    for index, path in enumerate(sorted(root.glob("start_[0-9][0-9].joblib")), 1):
+        start = joblib.load(path)
+        if not np.array_equal(start["fold_for_row"], model["fold_for_row"]) or not np.array_equal(start["cv_observation_mask"], score):
+            raise ValueError("Optimizer starts use different folds or observation support")
+        cells = []
+        for result in start["fold_results"]:
+            for entry in result["block_history"]:
+                history.append(dict(start=index, fold=result["fold"], **entry))
+            values = np.asarray([entry["nll_per_obs"] for entry in result["block_history"]])
+            improvement = float(values[-2] - values[-1]) if len(values) > 1 else None
+            threshold = config["block_tol"] * max(1, abs(values[-2])) if len(values) > 1 else None
+            cells.append(dict(fold=result["fold"], cycles=len(values), trainObjective=_training_objective(start, result),
+                lastImprovement=improvement, stoppingThreshold=threshold, reachedCycleBudget=len(values) >= config["block_cycles"],
+                optimizerSuccess=all(fit["optimizer_success"] for fit in result["condition_fits"])))
+        starts_audit.append(dict(start=index, sha256=_sha(path), folds=cells,
+            heldOutNll=start["cv_metrics"]["nll_per_observation"],
+            filteredMapAgreementWithSelected=float(np.mean(_map_state(start["cv_filtered"])[score] == _map_state(model["cv_filtered"])[score]))))
+    if len(starts_audit) != len(config["starts"]):
+        raise ValueError("Not every configured optimizer start is available")
+    for i, selected in enumerate(diagnostic["optimizer_start_selection"]):
+        objectives = [s["folds"][i]["trainObjective"] for s in starts_audit]
+        if selected["selected_start"] != int(np.argmin(objectives)) + 1:
+            raise ValueError("Selected optimizer start is not the training-objective minimum")
+    conditions = []
+    for (bg, vis), rows in parameters.groupby(["backgroundNoiseLvl", "targetVisibility"]):
+        n = rows.test_n_obs.sum()
+        conditions.append(dict(background=float(bg), visibility=float(vis), nObservations=int(n),
+            heldOutNll=float(np.sum(rows.test_nll_per_obs * rows.test_n_obs) / n)))
+    selected_folds = []
+    for result in model["fold_results"]:
+        rows = parameters[parameters.fold == result["fold"]]
+        observed = rows.test_n_obs.sum(); fit = result["condition_fits"][0]
+        held = folds[folds.fold == result["fold"]]
+        selected_folds.append(dict(fold=result["fold"], nTrainTrials=len(folds) - len(held), nTestTrials=len(held),
+            nTestObservations=int(observed), heldOutNll=float(np.sum(rows.test_nll_per_obs * rows.test_n_obs) / observed),
+            selectedStart=diagnostic["optimizer_start_selection"][result["fold"] - 1]["selected_start"],
+            cycles=len(result["block_history"]), latencyMs=fit["sensorimotor_latency_ms"],
+            betaVelocity=fit["beta_velocity"], sigmaMotorDeg=fit["sigma_motor"], theta=np.asarray(result["theta"]).tolist()))
+    bounds = []
+    for row in parameters.itertuples():
+        for parameter, bounds_key in (("sensory_sd_zero_speed", "sensory_sd_bounds"), ("p_switch", "p_switch_bounds"),
+            ("sigma_motor", "sigma_bounds"), ("beta_velocity", "beta_velocity_bounds"), ("sensorimotor_latency_ms", "sensorimotor_latency_bounds_ms")):
+            lo, hi = model["config"][bounds_key]; value = getattr(row, parameter)
+            for side, edge in (("lower", lo), ("upper", hi)):
+                if np.isclose(value, edge, rtol=1e-5, atol=1e-7):
+                    bounds.append(dict(fold=int(row.fold), condition=int(row.condition_index), parameter=parameter, bound=side, value=value))
+    steps = np.asarray(model["sensory_model"]["_data"]["step"])
+    key_mask = np.isfinite(steps) & (steps >= 1) & (steps == np.floor(steps))
+    if np.any(score & ~key_mask):
+        raise ValueError("Scored model observation lacks an original step key")
+    theta_hits = []
+    slope_lo, slope_hi = model["config"]["difficulty_slope_bounds"]
+    low = np.asarray([np.log(model["config"]["hazard_rate_bounds"][0]), slope_lo, slope_lo,
+                      np.log(model["config"]["hazard_rate_bounds"][0]), slope_lo, slope_lo])
+    high = np.asarray([np.log(model["config"]["hazard_rate_bounds"][1]), slope_hi, slope_hi,
+                       np.log(model["config"]["hazard_rate_bounds"][1]), slope_hi, slope_hi])
+    theta_names = ["log acquisition baseline", "acquisition background slope", "acquisition visibility slope",
+                   "log loss baseline", "loss background slope", "loss visibility slope"]
+    for result in model["fold_results"]:
+        for index, value in enumerate(result["theta"]):
+            for side, bound in (("lower", low[index]), ("upper", high[index])):
+                if np.isclose(value, bound, rtol=1e-5, atol=1e-7):
+                    theta_hits.append(dict(fold=result["fold"], parameter=theta_names[index], bound=side, value=float(value)))
+    occupancy = []
+    for estimate in ("filtered", "smoothed"):
+        states = _map_state(model["cv_" + estimate])[score]
+        occupancy.append(dict(estimate=estimate, nLeft=int(np.sum(states == 1)), nRight=int(np.sum(states == 2)),
+                              nNonTracking=int(np.sum(states == 0)), nScored=int(score.sum()),
+                              nMissing=int((key_mask & ~score).sum())))
+    audit = dict(schema="human-standard-fit-audit-v1", config=config, cvMetrics=model["cv_metrics"],
+        nTrials=len(folds), trialIds=np.asarray(model["trial_idx"]).astype(int).tolist(),
+        nSteps=int(key_mask.sum()), nScoredSteps=int(score.sum()), nMaskedSteps=int((key_mask & ~score).sum()),
+        selectedFolds=selected_folds, allStarts=starts_audit, conditionPerformance=conditions, parameterBoundHits=bounds,
+        hazardThetaBoundHits=theta_hits,
+        occupancy=occupancy,
+        fitConfigSha256=_sha(root / "fit_config.json"), inputSha256=config["input_export_sha256"], sourceSha256=config["raw_source_sha256"],
+        inferenceCaveat="Held-out parameters exclude the whole trial. States still use that trial's gaze; zero-phase preprocessing uses future samples. This is not independent gaze validation.")
+    return audit, parameters, pd.DataFrame(history)
+
+
+def _fit_pages(sm3, output, relative):
+    audit, parameters, history = _fit_data(sm3)
+    fig, axes = plt.subplots(1, 2, figsize=(11.2, 4.2), layout="constrained")
+    colors = plt.get_cmap("tab10")
+    for (start, fold), rows in history.groupby(["start", "fold"]):
+        axes[0].plot(rows.cycle, rows.nll_per_obs, color=colors((int(fold) - 1) % 10),
+                     linestyle=("-", "--", ":")[(int(start) - 1) % 3], linewidth=1.1,
+                     label=f"Fold {fold}, start {start}")
+    style(axes[0], "Block cycle", "Training NLL / observation")
+    axes[0].set_title("A   Every optimizer start and training fold", loc="left")
+    axes[0].legend(ncol=2, fontsize=6.5)
+    keys = sorted(set(zip(parameters.backgroundNoiseLvl, parameters.targetVisibility)), key=lambda z: (z[0] == -1, z[0], z[1]))
+    values = np.asarray([[parameters[(parameters.fold == fold) & (parameters.backgroundNoiseLvl == bg) & (parameters.targetVisibility == vis)].test_nll_per_obs.iloc[0]
+                          for fold in sorted(parameters.fold.unique())] for bg, vis in keys])
+    im = axes[1].imshow(values, aspect="auto", cmap="viridis")
+    axes[1].set_yticks(range(len(keys)), ["Clear" if bg == -1 else f"Visibility {vis:.1f}" for bg, vis in keys])
+    axes[1].set_xticks(range(values.shape[1]), [str(v) for v in sorted(parameters.fold.unique())]); axes[1].set_xlabel("Held-out fold")
+    for y, x in np.ndindex(values.shape):
+        color = INK if im.norm(values[y, x]) > .65 else "white"
+        axes[1].text(x, y, f"{values[y, x]:.2f}", ha="center", va="center", color=color, fontsize=8)
+    axes[1].set_title("B   Held-out NLL by condition", loc="left"); fig.colorbar(im, ax=axes[1], label="NLL / observation")
+    save(fig, output, "sm3_fit_convergence")
+    fig, axes = plt.subplots(2, 2, figsize=(11.2, 6.0), layout="constrained")
+    labels = ["Clear" if bg == -1 else f"{vis:.1f}" for bg, vis in keys]
+    for fold, rows in parameters.groupby("fold"):
+        ordered = [rows[(rows.backgroundNoiseLvl == bg) & (rows.targetVisibility == vis)].iloc[0] for bg, vis in keys]
+        for ax, field, title, ylabel in zip(axes.flat,
+            ["sensory_sd_zero_speed", "p_switch", "acquisition_rate_per_s", "loss_rate_per_s"],
+            ["A   Sensory SD", "B   Target-switch probability", "C   Tracking acquisition (N to T)", "D   Tracking loss (T to N)"],
+            ["Zero-speed sensory SD (deg)", "Switch probability at median step interval", "Acquisition rate (1/s)", "Loss rate (1/s)"]):
+            ax.plot(range(len(keys)), [row[field] for row in ordered], "o-", markersize=3, label=f"Fold {fold}")
+            ax.set_xticks(range(len(keys)), labels); ax.set_yscale("log"); style(ax, "Target visibility; Clear = no background", ylabel); ax.set_title(title, loc="left")
+    axes[0, 0].legend(fontsize=8); fig.suptitle("SM3 parameters | fitted separately within each training fold", fontsize=14, fontweight="semibold")
+    save(fig, output, "sm3_fit_parameters")
+    rows = [[str(r["fold"]), r["nTrainTrials"], r["nTestTrials"], r["nTestObservations"], _num(r["heldOutNll"], 4), r["selectedStart"], r["cycles"]] for r in audit["selectedFolds"]]
+    minimum_agreement = min(s["filteredMapAgreementWithSelected"] for s in audit["allStarts"])
+    unfinished = sum(f["reachedCycleBudget"] for s in audit["allStarts"] for f in s["folds"])
+    failed = sum(not f["optimizerSuccess"] for s in audit["allStarts"] for f in s["folds"])
+    filtered = audit["occupancy"][0]
+    page1 = dict(title="SM3 fit: data, cross-validation and convergence", figure=f"{relative}/sm3_fit_convergence.png", figure_height=225,
+        caption="All training histories and selected-model held-out scores. Optimizer starts are selected separately per fold using training NLL only.",
+        paragraphs=[f"The existing distance-gated three-state model was jointly fit to {audit['nTrials']} whole trials, with {audit['config']['n_folds']} frozen folds and {len(audit['allStarts'])} starts. {audit['nScoredSteps']:,} of {audit['nSteps']:,} exported steps were scored; {audit['nMaskedSteps']:,} remain missing. Included recordings share scientific parameters; every trial restarts its state sequence.",
+            f"Filtered MAP labels {filtered['nNonTracking']:,} scored steps as non-tracking and {filtered['nLeft'] + filtered['nRight']:,} as a target. Held-out NLL: {_num(audit['cvMetrics']['nll_per_observation'], 4)} per observation. {unfinished} start/fold fits reached the cycle budget; {failed} report an inner-optimizer failure. Minimum filtered-MAP start agreement: {100 * minimum_agreement:.3f}%. These checks assess numerical stability, not model identification or state accuracy."],
+        table=[["Fold", "Train trials", "Test trials", "Scored steps", "Test NLL", "Start", "Cycles"]] + rows,
+        column_widths=[36, 62, 60, 94, 87, 66, 94])
+    shared = [[r["fold"], _num(r["sigmaMotorDeg"], 3), _num(r["betaVelocity"], 3), _num(r["latencyMs"], 2)] for r in audit["selectedFolds"]]
+    bound_names = sorted(set(b["parameter"] for b in audit["parameterBoundHits"] + audit["hazardThetaBoundHits"]))
+    page2 = dict(title="SM3 fitted parameters and interpretation", figure=f"{relative}/sm3_fit_parameters.png", figure_height=300,
+        caption="Sensory SD and reference-step switch probabilities vary by condition. Motor SD, velocity scaling, latency and difficulty-dependent hazard functions are shared across conditions within a fold.",
+        table=[["Fold", "Motor SD (deg)", "Velocity scaling beta", "Fitted latency (ms)"]] + shared,
+        column_widths=[50, 120, 150, 179],
+        paragraphs=["Parameters at configured bounds: " + (", ".join(bound_names) if bound_names else "none") + ". A boundary value is constrained by the fit and is not a measured physiological latency.",
+            "This all-two-target analysis jointly estimates sensory, motor and latency terms without a one-target calibration. Held-out parameters exclude the whole trial, but its gaze still determines its states. Model gaze uses 5-Hz zero-phase filtering, short-blink interpolation and median step aggregation; filtered posterior states therefore do not imply untouched, fully causal raw-gaze processing."])
+    return [page1, page2], audit, parameters, history
+
+
+def prepare_standard_report_data(bundle: dict, output_dir: Path) -> dict:
+    """Prepare QC, fit and calibration page specs; all figure paths are relative."""
+    output = Path(output_dir).resolve(); output.mkdir(parents=True, exist_ok=True)
+    data_dir = output / "_qc" / "data"; figure_dir = output / "_qc" / "figures"
+    fit_dir = output / "_fit"; calibration_dir = output / "_calibration"
+    for directory in (data_dir, figure_dir, fit_dir, calibration_dir):
+        directory.mkdir(parents=True, exist_ok=True)
+    sessions = bundle["sessions"]
+    if not sessions:
+        raise ValueError("At least one explicit recording session is required")
+    recording_dates = [_recording_date(recording) for recording in sessions]
+    session_dates = sorted(set(recording_dates)); n_sessions = len(session_dates)
+    qcs, tables = [], []
+    sources = []
+    sources.append(dict(role="report_preparation_code", path=str(Path(__file__).resolve()), sha256=_sha(__file__)))
+    for session in sessions:
+        directory = Path(session["qc_dir"]); qc = _load_json(directory / "session_qc.json")
+        if qc["rawSourceSha256"] != session["raw_sha256"]:
+            raise ValueError("Bundle/QC raw hashes differ")
+        qcs.append(qc); tables.append(pd.read_csv(directory / "trials.csv", float_precision="round_trip"))
+        for name in ("session_qc.json", "trials.csv", "calibration_validation.csv"):
+            path = directory / name; sources.append(dict(role="frozen_qc", path=str(path), sha256=_sha(path)))
+    mapping = _load_mapping(bundle, tables)
+    trials = _pool_trials(tables, mapping, [s["session_id"] for s in sessions])
+    trials = _attach_reward_centers(trials, bundle["sm3"]["input_file"])
+    trials["recordingDate"] = [recording_dates[int(i) - 1] for i in trials.sessionIndex]
+    if any(q["geometry"] != qcs[0]["geometry"] for q in qcs[1:]):
+        raise ValueError("Report display/degree geometry differs across sessions")
+    groups = trials.groupby(["background", "visibility"]).size().rename("nTrialsRequested").reset_index()
+    groups["referenceOrder"] = groups.background == -1
+    groups = groups.sort_values(["referenceOrder", "background", "visibility"]).drop(columns="referenceOrder").reset_index(drop=True)
+    groups["groupIndex"] = np.arange(1, len(groups) + 1)
+    finite_fraction, n_samples = _weighted_finite([q["native"] for q in qcs])
+    qc = deepcopy(qcs[0]); qc["nSavedTrials"] = sum(len(t) for t in tables); qc["nCompletedMainTrials"] = len(trials)
+    qc["native"] = dict(nEyeSamplesMain=n_samples, weightedFiniteFractionMain=finite_fraction)
+    qc["timingHistograms"] = _sum_histograms(qcs)
+    epochs, validation = _epoch_data(sessions, qcs, mapping)
+    timing = _timing_data(sessions, qcs, trials)
+    phases = pd.concat(tables).runPhase.value_counts().to_dict()
+    blocks = trials.groupby(["sessionIndex", "jointBlock"]).ngroups
+    stored_centers = trials[["rewardCenterXpx", "rewardCenterYpx"]].drop_duplicates()
+    centers = trials[["rewardCenterDisplayXpx", "rewardCenterDisplayYpx"]].drop_duplicates()
+    recording_word = "recording" if len(sessions) == 1 else "recordings"
+    day_word = "session" if n_sessions == 1 else "sessions"
+    identity = f"{bundle['participant']} | {day_word} " + ", ".join(session_dates) + f" | {len(sessions)} {recording_word}"
+    _qc_figures(trials, groups, qc, figure_dir, identity)
+    trials.to_csv(data_dir / "main_trials.csv", index=False, float_format="%.17g")
+    mapping.to_csv(data_dir / "trial_mapping.csv", index=False, float_format="%.17g")
+    groups.to_csv(data_dir / "condition_groups.csv", index=False, float_format="%.17g")
+    validation.to_csv(data_dir / "calibration_validation.csv", index=False, float_format="%.17g")
+    native_page = None
+    # Deterministic pooled endpoint examples are the existing first session's
+    # endpoint examples; explicitly identify their original and analysis IDs.
+    native_source = Path(sessions[0]["qc_dir"]) / "representative_gaze.png"
+    if native_source.is_file():
+        shutil.copy2(native_source, figure_dir / "representative_gaze.png")
+        examples = []
+        for original in qcs[0].get("illustrativeTrialIndices", []):
+            row = mapping[(mapping.sessionIndex == 1) & (mapping.originalTrialIndex == original)]
+            if len(row):
+                examples.append(f"source trial {original} = analysis trial {int(row.globalTrialIndex.iloc[0])}")
+        native_page = dict(title="Illustrative native gaze", figure="_qc/figures/representative_gaze.png", figure_height=300,
+            caption=f"Recording {sessions[0]['session_id']}: " + "; ".join(examples) + ". Native unfiltered gaze; first six seconds. Targets use saved frame logs.",
+            paragraphs=["Examples are selected deterministically at the endpoint visibility conditions. They illustrate acquisition data; SM3 uses separately prepared observations, as described in the model methods."])
+    cal_pages, vectors = _calibration_pages(epochs, validation, calibration_dir, "_calibration")
+    vectors.to_csv(calibration_dir / "validation_vectors.csv", index=False, float_format="%.17g")
+    fit_pages, fit_audit, parameters, history = _fit_pages(bundle["sm3"], fit_dir, "_fit")
+    fold_paragraph, fold_methods = _fold_policy_prose(bundle, n_sessions, len(sessions))
+    fit_pages[0]["paragraphs"].append(fold_paragraph)
+    if fit_audit["nTrials"] != len(trials) or set(fit_audit["trialIds"]) != set(trials.trialIndex):
+        raise ValueError("QC and frozen fitted-trial identifiers differ")
+    fold_source = pd.read_csv(Path(bundle["sm3"]["fit_dir"]) / "folds.csv", float_precision="round_trip")
+    fold_source = fold_source.merge(trials[["trialIndex", "sessionId", "background", "visibility"]],
+        left_on="trial_no", right_on="trialIndex", validate="one_to_one")
+    if not np.array_equal(fold_source.backgroundNoiseLvl, fold_source.background) or not np.array_equal(fold_source.targetVisibility, fold_source.visibility):
+        raise ValueError("Frozen fit fold conditions disagree with QC/source mapping")
+    fit_audit["foldSessionCounts"] = fold_source.groupby(["fold", "sessionId"]).size().rename("heldOutTrials").reset_index().to_dict("records")
+    fold_source.to_csv(fit_dir / "fold_source_mapping.csv", index=False, float_format="%.17g")
+    parameters.to_csv(fit_dir / "parameters_by_fold_condition.csv", index=False, float_format="%.17g")
+    _json(fit_dir / "optimization_history.json", history.to_dict("records"))
+    _json(fit_dir / "fit_audit.json", fit_audit)
+    observed = 1000 / timing["medianActiveIntervalMs"] if timing["medianActiveIntervalMs"] else float(1 / trials.medianFlipIntervalSec.median())
+    failed = boolean(trials.frameTimingPassed)
+    paragraph = [f"<b>Clock estimates.</b> Saved refresh metadata: {_num(qc['savedRefreshRateHz'])} Hz; median recorded flip cadence: {_num(observed)} Hz. Native tracker cadence: {_num(trials.samplingHz.median(), 0)} Hz. Saved refresh estimates, target updates and native gaze clocks remain separate.",
+        f"<b>Cadence diagnostic.</b> {int((~failed).sum())} of {len(trials)} selected-trial flags fail; median saved missed-refresh-slot count is {_num(trials.missedRefreshes.median(), 0)}. These are not lost target-step or photodiode bit-error counts. Nominal target updates: {_num(qc['targetStepHz'])} Hz.",
+        f"<b>Independent verification.</b> Native finite-sample support is {100 * finite_fraction:.2f}% of {n_samples:,} recorded main-trial eye samples. The native clock has {int(trials.gapCount.sum())} recorded gap flags and {int(trials.nonpositiveTimestampIntervals.sum())} nonpositive intervals. ADC channel range is {_num(trials.analogMin.min())} to {_num(trials.analogMax.max())} V; software timestamps alone do not establish physical display onset."]
+    if timing["allSourcesSupplied"]:
+        paragraph.append(f"<b>Matched detailed audit.</b> Sync-active adjacent flips: {timing['nLateIntervals']:,} late of {timing['nActiveIntervals']:,} ({100 * timing['nLateIntervals'] / timing['nActiveIntervals']:.2f}%). Median interior target-onset interval: {_num(timing['medianInteriorTargetIntervalMs'])} ms; median final schedule drift: {_num(timing['medianFinalScheduleDriftMs'])} ms; maximum positive drift: {_num(timing['maximumPositiveScheduleDriftMs'])} ms. These pooled medians use individual intervals/trials, not averages of recording medians.")
+    methods_notes = ["One participant; a session is one recording day and may contain multiple raw recordings. Recordings are pooled as independent trial sequences, with original per-trial clocks, calibration, targets and source mapping retained. Equal-trial summaries weight trials rather than recordings equally.",
+        fold_methods,
+        "Strict held-out three-state MAP defines tracking; non-tracking/ties/missing steps are excluded from CCG runs. Minimum retained target-run duration is 0.1 s, with no bridging. CCG separately uses 2-Hz gaze filtering, no blink interpolation, actual frame-step target mapping, step aggregation and equal-trial means.",
+        "Pointwise whole-trial CCG bootstrap intervals condition on the fitted models and inferred states; they exclude refitting and between-participant uncertainty. Gaze-derived state selection is not independent behavioral validation; CCG peaks and fitted latency terms are not physiological latency measurements.",
+        "Calibration arrows use saved numeric target/gaze means and signed errors from the matching companion MAT validation summary. Calibration validation accuracy and within-fixation spread are distinct from task-tracking precision. No raw gaze stream or participant free text is copied into report data."]
+    methods = [["Item", "Choice"], ["Input", f"{n_sessions} {day_word}, {len(sessions)} {recording_word}, {len(trials)} completed/scored main trials; explicit source/analysis trial mapping."],
+        ["Geometry", f"{qc['geometry']['screenRect'][2]} x {qc['geometry']['screenRect'][3]} pixels; {qc['geometry']['monitorWidthCm']:.2f} cm monitor; {qc['geometry']['viewingDistanceCm']:.2f} cm viewing distance."],
+        ["Native gaze", "Already calibrated pixels; original tracker/PTB anchors; mean available eyes; original per-trial calibration."],
+        ["SM3", "Existing distance-gated three-state model; joint sensory/motor/latency pilot fit; fixed initial-left/right identities; whole-trial CV."],
+        ["State-conditioned CCG", "Strict MAP L/R runs; N/ties/missing excluded; no bridging; 0.1-s minimum; 2-Hz gaze; step timebase; equal-trial aggregate."],
+        ["Uncertainty", "1,000 whole-trial resamples within condition; seed 20261124; pointwise bands; fitted states/models held fixed."],
+        ["Calibration", f"{len(epochs)} matched epochs; each retains its own source, validation presentations and main-trial coverage."],
+        ["Limits", "Within-participant, same-gaze-conditioned descriptions; no physiological latency, population or causal reward-effect claims."]]
+    scope = "This session comprises" if n_sessions == 1 else f"These {n_sessions} sessions comprise"
+    base = dict(title=f"{bundle['participant']} | " + ("Session quality report" if n_sessions == 1 else "Participant quality report"), subtitle=identity + " | " + bundle.get("analysis_date", ""), footer=identity + " | Standard human analysis",
+        metrics=[dict(value=len(trials), label="completed main trials"), dict(value=f"{100 * finite_fraction:.2f}%", label="finite native gaze samples"),
+            dict(value=f"{trials.samplingHz.median():.0f} Hz", label="native tracker cadence"), dict(value=f"{observed:.1f} Hz", label="typical recorded flip cadence"),
+            dict(value=len(epochs), label="matched calibration epochs"), dict(value=blocks, label="recording-specific reward blocks")],
+        overview=[scope + f" {len(sessions)} {recording_word} and {qc['nSavedTrials']} saved trial records (" + "; ".join(f"{n} {phase}" for phase, n in phases.items()) + f"). Main analyses use {len(trials)} completed, scored trials; each has two targets.",
+            "Saved target visibility: " + ", ".join(f"{x:g}" for x in sorted(trials.visibility.unique())) + ". Saved motion coherence: " + ", ".join(f"{x:g}" for x in sorted(trials.coherence.unique())) + ". No-background trials remain a separate reference.",
+            f"The selected trials cover {blocks} recording-specific reward blocks and {len(centers)} distinct display reward centers. Recording boundaries are marked when multiple recordings are pooled. Original trial indices are preserved in the mapping; analysis indices are unique across recordings."],
+        overview_figure="_qc/figures/qc_overview.png", overview_caption="Counts and performance describe this participant. Calibration, timing and inferred-state analyses retain their own denominators.",
+        pages=[dict(title="Clocks and recording quality", figure="_qc/figures/timing_quality.png", figure_height=305,
+                    caption="Completed/scored main trials; observed flips, native gaze clocks and saved estimates remain distinct.", paragraphs=paragraph),
+               dict(title="Methods and reproducibility", table=methods, column_widths=[102, 397], paragraphs=methods_notes)])
+    metrics = dict(participant=bundle["participant"], nSessions=n_sessions, nRecordings=len(sessions), sessionDates=session_dates,
+        recordingDates=recording_dates, nSavedTrials=qc["nSavedTrials"], phaseCounts=phases,
+        foldPolicy=bundle.get("scientific_settings", {}).get("fold_policy", "condition_balanced"),
+        foldPolicyNote=bundle.get("scientific_settings", {}).get("fold_policy_note", ""),
+        nMainTrials=len(trials), nNativeMainSamples=n_samples, weightedFiniteNativeFraction=finite_fraction,
+        conditionCounts=groups.to_dict("records"), nRecordingSpecificRewardBlocks=blocks, rewardCentersPx=centers.to_dict("records"),
+        storedQcRewardCentersPx=stored_centers.to_dict("records"), rewardCenterSource="Frozen model input trialMeta.rewardCenterPx from getGaussianCenterPx; absolute display pixels.",
+        calibrationEpochs=epochs, timing=timing, fit=fit_audit)
+    _json(data_dir / "pooled_qc.json", dict(qc=qc, metrics=metrics))
+    _json(output / "standard_report_data_metrics.json", metrics)
+    for epoch in epochs:
+        if Path(epoch["calibrationFile"]).is_file():
+            sources.append(dict(role="numeric_calibration_validation_summary", path=epoch["calibrationFile"], sha256=epoch["sourceSha256"]))
+    for directory, names in ((Path(bundle["sm3"]["fit_dir"]), ["fit_config.json", "sm3_model.joblib", "folds.csv"]),
+                              (Path(bundle["sm3"]["ccg_dir"]), ["sm3_ccg_summary.json"])):
+        for name in names:
+            path = directory / name
+            if path.is_file():
+                sources.append(dict(role="frozen_sm3", path=str(path), sha256=_sha(path)))
+    artifacts = {str(path.relative_to(output)).replace("\\", "/"): str(path.relative_to(output)).replace("\\", "/")
+                 for directory in (output / "_qc", fit_dir, calibration_dir) for path in directory.rglob("*") if path.is_file()}
+    result = dict(base_content=base, fit_pages=fit_pages, calibration_pages=cal_pages, native_page=native_page,
+        methods_notes=methods_notes, metrics=metrics, artifacts=artifacts, source_files=sources)
+    _json(output / "standard_report_data.json", result)
+    return _plain(result)

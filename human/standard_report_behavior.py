@@ -1,0 +1,304 @@
+"""Describe frozen held-out states and native physical target-entry events.
+
+MATLAB performs native reconstruction/detection using the existing helpers.
+This module validates its immutable outputs, then resamples whole trials.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+SEED = 20261124
+REPETITIONS = 1000
+OUTCOMES = {
+    "tracking_choice": ("trackCloserFraction", "nTrackingEligible", "nTrackCloser"),
+    "saccade_choice": ("saccadeCloserFraction", "nTargetEntryEvents", "nSaccadeCloser"),
+    "reward_bias": ("meanRewardBiasDeg", "nRewardBias", None),
+    "screen_bias": ("meanScreenBiasDeg", "nScreenBias", None),
+    "specific_bias": ("meanSpecificBiasDeg", "nSpecificBias", None),
+}
+SENSITIVITY_OUTCOME = {
+    "saccade_choice_qc": ("saccadeQCCloserFraction", "nTargetEntryQCEvents", "nSaccadeQCCloser"),
+}
+
+
+def sha256(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def plain(value):
+    if isinstance(value, dict):
+        return {str(k): plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [plain(v) for v in value]
+    if isinstance(value, (float, np.floating)):
+        return float(value) if np.isfinite(value) else None
+    if isinstance(value, np.integer):
+        return int(value)
+    if isinstance(value, np.bool_):
+        return bool(value)
+    return value
+
+
+def trial_bootstrap(values, repetitions=REPETITIONS, seed=SEED, group_index=0):
+    """Resample all requested trials, retaining trials with undefined outcomes.
+
+    Means condition on finite outcomes; CI needs at least two eligible trials.
+    Events/samples are never treated as independent bootstrap units.
+    """
+    values = np.asarray(values, float)
+    if values.ndim != 1 or not len(values):
+        raise ValueError("Expected a nonempty vector of whole-trial outcomes")
+    finite = np.isfinite(values)
+    mean = float(np.mean(values[finite])) if finite.any() else np.nan
+    result = dict(mean=mean, lower95=np.nan, upper95=np.nan,
+                  nTrialsTotal=len(values), nEligibleTrials=int(finite.sum()),
+                  nBootstrapFinite=0, ciAvailable=False)
+    if finite.sum() < 2:
+        return result
+    rng = np.random.default_rng(np.random.SeedSequence([int(seed), int(group_index)]))
+    sampled = values[rng.integers(0, len(values), size=(int(repetitions), len(values)))]
+    counts = np.isfinite(sampled).sum(axis=1)
+    means = np.divide(np.nansum(sampled, axis=1), counts,
+                      out=np.full(len(sampled), np.nan), where=counts > 0)
+    means = means[np.isfinite(means)]
+    result.update(lower95=float(np.percentile(means, 2.5)),
+                  upper95=float(np.percentile(means, 97.5)),
+                  nBootstrapFinite=len(means), ciAvailable=True)
+    return result
+
+
+def validate_behavior(directory):
+    directory = Path(directory).resolve()
+    metadata = json.loads((directory / "behavior_metadata.json").read_text(encoding="utf-8-sig"))
+    if metadata.get("schema") != "cops-human-native-behavior-v1" or not metadata.get("heldOut") or metadata.get("estimate") != "filtered":
+        raise ValueError("Behavior export must describe held-out filtered SM3 states")
+    def records_of(value):
+        return [value] if isinstance(value, dict) else list(value)
+    records = records_of(metadata["sources"]) + records_of(metadata["code"]) + records_of(metadata["outputs"])
+    records += [dict(path=metadata[k], sha256=metadata[h]) for k, h in
+                [("predictionFile", "predictionSha256"), ("inputFile", "inputSha256"),
+                 ("fitConfigFile", "fitConfigSha256")]]
+    for record in records:
+        if sha256(record["path"]) != record["sha256"]:
+            raise ValueError(f"Behavior provenance hash differs: {record['path']}")
+    trials = pd.read_csv(directory / "behavior_trial_metrics.csv", float_precision="round_trip")
+    events = pd.read_csv(directory / "behavior_saccades.csv", float_precision="round_trip")
+    steps = pd.read_csv(directory / "behavior_step_metrics.csv", float_precision="round_trip")
+    required = {"trialIndex", "sessionIndex", "originalTrialIndex", "background", "visibility", "coherence",
+                "nNativeGoSamples", "nUnmodeledGoSamples", "nModeledSamples", "nInvalidOrOutOfBounds",
+                "nModelMissing", "nMAPTiedMax", "nMAPNonTracking", "nRewardTieOrInvalid",
+                "nTrackingEligible", "nTrackCloser", "nTrackFarther", "nDetectorEvents",
+                "nTargetEntryEvents", "nSaccadeCloser", "nSaccadeFarther"}
+    required |= {entry for value in OUTCOMES.values() for entry in value if entry is not None}
+    if not required <= set(trials):
+        raise ValueError(f"Behavior trial columns missing: {sorted(required-set(trials))}")
+    if len(trials) != metadata["nTrials"] or trials.trialIndex.duplicated().any():
+        raise ValueError("Behavior trial identity/count differs")
+    if trials[["sessionIndex", "originalTrialIndex"]].duplicated().any():
+        raise ValueError("A source trial is duplicated")
+    if len(steps) != metadata["nSteps"] or steps[["trialIndex", "step"]].duplicated().any():
+        raise ValueError("Behavior step keys/count differ")
+    if len(events) != metadata["nDetectedSaccades"]:
+        raise ValueError("Behavior physical-event count differs")
+    components = ["nInvalidOrOutOfBounds", "nModelMissing", "nMAPTiedMax", "nMAPNonTracking",
+                  "nRewardTieOrInvalid", "nTrackingEligible"]
+    np.testing.assert_array_equal(trials[components].sum(axis=1), trials.nModeledSamples)
+    np.testing.assert_array_equal(trials.nTrackCloser+trials.nTrackFarther, trials.nTrackingEligible)
+    np.testing.assert_array_equal(trials.nSaccadeCloser+trials.nSaccadeFarther, trials.nTargetEntryEvents)
+    for _, trial in trials.iterrows():
+        ev = events[events.trialIndex == trial.trialIndex]
+        st = steps[steps.trialIndex == trial.trialIndex]
+        selected = ev[ev.status == "target_entry"]
+        if len(ev) != trial.nDetectorEvents or len(selected) != trial.nTargetEntryEvents:
+            raise ValueError("Per-trial event denominators disagree")
+        if int((selected.choseCloser == 1).sum()) != trial.nSaccadeCloser:
+            raise ValueError("Per-trial target-entry choices disagree")
+        if st.nTrackingEligible.sum() != trial.nTrackingEligible or st.nTrackCloser.sum() != trial.nTrackCloser:
+            raise ValueError("Step and native-sample choice denominators disagree")
+    for name, (column, denominator, numerator) in OUTCOMES.items():
+        if numerator:
+            expected = np.divide(trials[numerator], trials[denominator],
+                                 out=np.full(len(trials), np.nan), where=trials[denominator] > 0)
+            np.testing.assert_allclose(trials[column], expected, rtol=1e-12, atol=1e-12, equal_nan=True)
+    return metadata, trials, events
+
+
+def condition_summary(trials, repetitions=REPETITIONS, seed=SEED):
+    keys = [tuple(float(x) for x in key) for key in trials.groupby(["background", "visibility", "coherence"]).groups]
+    keys.sort(key=lambda key: (key[0] == -1, key[0], key[2], key[1]))
+    rows = []
+    for index, (background, visibility, coherence) in enumerate(keys):
+        group = trials[(trials.background == background) & (trials.visibility == visibility) & (trials.coherence == coherence)]
+        outcomes = dict(OUTCOMES)
+        if "saccadeQCCloserFraction" in trials:
+            outcomes.update(SENSITIVITY_OUTCOME)
+        for metric, (column, denominator, numerator) in outcomes.items():
+            estimate = trial_bootstrap(group[column], repetitions, seed, index)
+            total = int(group[denominator].sum())
+            count = int(group[numerator].sum()) if numerator else None
+            rows.append(dict(groupIndex=index+1, background=background, visibility=visibility,
+                             coherence=coherence, metric=metric, denominatorCount=total,
+                             numeratorCount=count, exposureWeightedFraction=count/total if total and count is not None else np.nan,
+                             **estimate))
+    return pd.DataFrame(rows)
+
+
+def add_saccade_sensitivity(trials, events, peak_limit=1000.):
+    """Keep the legacy primary intact; derive a declared operational QC view."""
+    peak_limit = float(peak_limit)
+    if not np.isfinite(peak_limit) or peak_limit <= 0:
+        raise ValueError("Saccade peak-speed QC sensitivity limit must be positive and finite")
+    if "peakSpeedDegPerSec" not in events:
+        raise ValueError("Sensitivity requires the saved native detector peak speed")
+    result = trials.copy()
+    result["nTargetEntryQCEvents"] = 0
+    result["nSaccadeQCCloser"] = 0
+    result["saccadeQCCloserFraction"] = np.nan
+    entries = events[events.status == "target_entry"]
+    keep = np.isfinite(entries.peakSpeedDegPerSec) & (entries.peakSpeedDegPerSec <= peak_limit)
+    selected = entries[keep]
+    for index, trial in result.iterrows():
+        values = selected.loc[selected.trialIndex == trial.trialIndex, "choseCloser"]
+        result.loc[index, "nTargetEntryQCEvents"] = len(values)
+        result.loc[index, "nSaccadeQCCloser"] = int((values == 1).sum())
+        if len(values):
+            result.loc[index, "saccadeQCCloserFraction"] = float(values.mean())
+    diagnostic = dict(peakLimitDegPerSec=peak_limit, thresholdRole="declared operational QC sensitivity; not a validated physiological cutoff",
+        appliedToPrimary=False, nPrimaryEntryEvents=len(entries), nSensitivityEntryEvents=len(selected),
+        nEntriesAboveLimit=int((entries.peakSpeedDegPerSec > peak_limit).sum()),
+        nEntriesMissingPeak=int((~np.isfinite(entries.peakSpeedDegPerSec)).sum()),
+        nAllDetectorEventsAboveLimit=int((events.peakSpeedDegPerSec > peak_limit).sum()),
+        nPrimaryEligibleTrials=int(trials.saccadeCloserFraction.notna().sum()),
+        nSensitivityEligibleTrials=int(result.saccadeQCCloserFraction.notna().sum()))
+    return result, diagnostic
+
+
+def _labels(summary):
+    coherence_varies = summary.coherence.nunique() > 1
+    labels = []
+    for row in summary.itertuples():
+        label = f"{row.visibility:g}"
+        if coherence_varies:
+            label += f"\nc={row.coherence:g}"
+        if row.background == -1:
+            label = "No bg\n" + label
+        elif summary.background[summary.background != -1].nunique() > 1:
+            label = f"bg={row.background:g}\n" + label
+        labels.append(label)
+    return labels
+
+
+def _draw(ax, summary, title, ylabel, proportion=False):
+    x = np.arange(len(summary))
+    labels = _labels(summary)
+    for position, row in zip(x, summary.itertuples()):
+        color = "#b66a33" if row.background == -1 else "#0e7278"
+        if not np.isfinite(row.mean):
+            ax.text(position, .5 if proportion else 0, "No eligible\ntrials", ha="center", va="center", fontsize=8, color="#526571")
+            continue
+        ax.plot(position, row.mean, "o", color=color, markersize=5)
+        if row.ciAvailable:
+            ax.errorbar(position, row.mean, yerr=[[row.mean-row.lower95], [row.upper95-row.mean]],
+                        fmt="none", color=color, capsize=3, linewidth=1.2)
+        ax.annotate(f"n={row.nEligibleTrials}", (position, row.mean), xytext=(0, 8),
+                    textcoords="offset points", ha="center", fontsize=7, color="#526571")
+    ax.axhline(.5 if proportion else 0, color="#a6b7bf", linestyle="--", linewidth=.8, zorder=0)
+    if proportion:
+        ax.set_ylim(-.04, 1.12)
+    ax.set_xlim(-.65, len(summary)-.35)
+    ax.set_xticks(x, labels)
+    ax.set_title(title, fontsize=11, loc="left")
+    ax.set_xlabel("Target visibility", fontsize=9)
+    ax.set_ylabel(ylabel, fontsize=9)
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.tick_params(labelsize=8)
+    ax.grid(axis="y", color="#e7edef", linewidth=.5)
+
+
+def _plot(summary, names, titles, filename, proportions=False):
+    with plt.rc_context({"font.family": "DejaVu Sans", "text.color": "#17354b", "axes.labelcolor": "#17354b"}):
+        fig, axes = plt.subplots(1, len(names), figsize=(10, 3.75), squeeze=False)
+        for ax, metric, title in zip(axes[0], names, titles):
+            _draw(ax, summary[summary.metric == metric], title,
+                  "Mean trial proportion" if proportions else "Mean trial projection (deg)", proportions)
+        fig.tight_layout(pad=1.2, w_pad=2)
+        fig.savefig(filename, dpi=190, facecolor="white")
+        plt.close(fig)
+
+
+def build_behavior_panels(bundle, output_dir):
+    """Return report page dictionaries and machine-readable descriptive results."""
+    output = Path(output_dir).resolve()
+    figures = output / "figures"
+    figures.mkdir(parents=True, exist_ok=True)
+    metadata, trials, events = validate_behavior(bundle["behavior"]["directory"])
+    peak_limit = float(bundle["behavior"].get("saccade_peak_qc_limit_deg_per_sec", 1000))
+    trials, event_qc = add_saccade_sensitivity(trials, events, peak_limit)
+    trials[["trialIndex", "sessionIndex", "originalTrialIndex", "background", "visibility", "coherence",
+            "nTargetEntryEvents", "saccadeCloserFraction", "nTargetEntryQCEvents", "nSaccadeQCCloser",
+            "saccadeQCCloserFraction"]].to_csv(output / "behavior_saccade_sensitivity_trials.csv", index=False)
+    summary = condition_summary(trials)
+    summary.to_csv(output / "behavior_condition_summary.csv", index=False)
+    selection_file = figures / "behavior_selection.png"
+    bias_file = figures / "behavior_tracking_bias.png"
+    _plot(summary, ["tracking_choice", "saccade_choice", "saccade_choice_qc"],
+          ["Tracking the nearer target", "Detected target-entry events\nLegacy primary: all entries",
+           f"Entry-event QC sensitivity\nPeak speed ≤{peak_limit:g} deg/s"], selection_file, True)
+    _plot(summary, ["reward_bias", "screen_bias", "specific_bias"],
+          ["Toward reward", "Toward screen center", "Reward direction orthogonal\nto screen-center direction"], bias_file)
+    tracking = summary[summary.metric == "tracking_choice"]
+    saccade = summary[summary.metric == "saccade_choice"]
+    rows = [["Visibility", "Tracking nearer / samples", "Primary nearer / entries", "QC nearer / entries", "Trials track / primary / QC"]]
+    bias_rows = [["Condition", "Reward bias deg [95% CI]", "Trials / native samples"]]
+    for tr, sc, label in zip(tracking.itertuples(), saccade.itertuples(), _labels(tracking)):
+        qc = summary[(summary.groupIndex == tr.groupIndex) & (summary.metric == "saccade_choice_qc")].iloc[0]
+        rows.append([label.replace("\n", " "), f"{tr.numeratorCount:.0f} / {tr.denominatorCount:,}",
+                     f"{sc.numeratorCount:.0f} / {sc.denominatorCount:,}",
+                     f"{qc.numeratorCount:.0f} / {int(qc.denominatorCount):,}",
+                     f"{tr.nEligibleTrials} / {sc.nEligibleTrials} / {int(qc.nEligibleTrials)}"])
+        rb = summary[(summary.groupIndex == tr.groupIndex) & (summary.metric == "reward_bias")].iloc[0]
+        text = "No eligible trials" if not np.isfinite(rb["mean"]) else f"{rb['mean']:.3f}" + (f" [{rb.lower95:.3f}, {rb.upper95:.3f}]" if rb.ciAvailable else " [CI unavailable]")
+        bias_rows.append([label.replace("\n", " "), text, f"{int(rb.nEligibleTrials)} / {int(rb.denominatorCount):,}"])
+    exclusion_names = ["nInvalidOrOutOfBounds", "nModelMissing", "nMAPTiedMax", "nMAPNonTracking", "nRewardTieOrInvalid",
+                       "nBothEntered", "nNeitherEntered", "nSaccadeRewardTie", "nInvalidTargetGeometry", "nZeroRewardAxis"]
+    exclusions = {name: int(trials[name].sum()) for name in exclusion_names}
+    coherence = sorted(float(v) for v in trials.coherence.unique())
+    coherence_note = f"Motion coherence is constant at {coherence[0]:g}; these data support no coherence trend." if len(coherence) == 1 else "Each visibility/coherence combination is shown separately; no-background trials remain separate."
+    selection = dict(title="Choosing the target closer to reward", figure=str(selection_file.relative_to(output)), figure_height=230,
+        caption="Dots average eligible trials equally; bars are pointwise 95% whole-trial bootstrap intervals (1,000 draws). n counts eligible trials. The dashed 0.5 line is a reference, not a tested chance model. Table totals use native samples or detected events; these algorithmic saccade-like events have not been individually validated.",
+        paragraphs=[
+            "Tracking denominator: finite, in-texture native GO samples with scored held-out filtered strict-MAP L/R states and distinct current target distances to each trial's reward center. N, tied maxima, missing predictions and reward ties are excluded. No gaze interpolation/filtering is added.",
+            "Entry-event denominator: exactly one target zone entered (outside at onset, inside at landing; radius 2.5×saved target radius), with unique reward-nearer target at landing. Existing detector: 30 deg/s, 1 deg smoothed amplitude, 8 ms–5 s sample support, five-sample smoothing. NaNs, gaps and off-texture segments split detection; events do not require SM3 tracking.",
+            f"Sensitivity only: {event_qc['nEntriesAboveLimit']:,}/{event_qc['nPrimaryEntryEvents']:,} primary entries exceed {peak_limit:g} deg/s peak speed. The right panel excludes them using this operational QC limit, not a validated physiological cutoff. The legacy primary remains unchanged.",
+            f"Disjoint sample exclusions (invalid gaze first): invalid/out of bounds {exclusions['nInvalidOrOutOfBounds']:,}; missing model {exclusions['nModelMissing']:,}; N {exclusions['nMAPNonTracking']:,}; MAP ties {exclusions['nMAPTiedMax']:,}; reward ties/invalid {exclusions['nRewardTieOrInvalid']:,}. Event exclusions: neither entry {exclusions['nNeitherEntered']:,}; both {exclusions['nBothEntered']:,}; reward ties {exclusions['nSaccadeRewardTie']:,}; invalid geometry {exclusions['nInvalidTargetGeometry']:,}."],
+        table=rows, column_widths=[63,111,104,104,100])
+    bias = dict(title="Tracking-state gaze bias by visibility and coherence", figure=str(bias_file.relative_to(output)), figure_height=230,
+        caption="Gaze minus the current displayed inferred target, with no latency correction. Positive projections point toward the named center; they do not establish causal reward attraction. Within-state saccades are included, matching the existing HMM override metric. Controls are geometric projections, not statistical causal adjustments.",
+        paragraphs=["The existing bias helper projects unfiltered native gaze error on the same valid tracking-choice sample mask toward reward, toward screen center, and along the reward direction orthogonal to the screen-center direction. Undefined/zero-length axes are excluded separately. Dots average each trial's mean equally; intervals resample whole trials with states fixed.",
+                    coherence_note+f" Zero reward-axis samples: {exclusions['nZeroRewardAxis']:,}. This is a same-gaze-conditioned description, not independent tracking validation or population inference."],
+        table=bias_rows, column_widths=[100,230,144])
+    metrics = plain(dict(schema="cops-human-native-behavior-summary-v1", nTrials=len(trials),
+        bootstrap=dict(unit="whole original trial within condition", repetitions=REPETITIONS, seed=SEED,
+                       keepUndefinedTrialsInResampling=True, ciMinimumEligibleTrials=2),
+        coherenceLevels=coherence, conditionEstimates=summary.to_dict("records"), exclusions=exclusions,
+        saccadeSensitivity=event_qc,
+        counts=dict(nativeGoSamples=int(trials.nNativeGoSamples.sum()), modeledNativeSamples=int(trials.nModeledSamples.sum()),
+                    unmodeledNativeSamples=int(trials.nUnmodeledGoSamples.sum()), trackingEligible=int(trials.nTrackingEligible.sum()),
+                    detectorEvents=len(events), targetEntryEvents=int(trials.nTargetEntryEvents.sum())),
+        sourceMetadata=dict(path=str(Path(bundle["behavior"]["directory"])/"behavior_metadata.json"),
+                            sha256=sha256(Path(bundle["behavior"]["directory"])/"behavior_metadata.json"))))
+    (output / "behavior_summary.json").write_text(json.dumps(metrics, indent=2, allow_nan=False)+"\n", encoding="utf-8")
+    return dict(selection_page=selection, bias_page=bias, metrics=metrics,
+                methods_notes=["Behavior uses finite native GO gaze and held-out filtered strict-MAP states. Target-entry saccades use the existing native detector, not state switches. Choice fractions condition on explicit eligible samples/events; bias uses current target positions without latency correction. Trial means and whole-trial intervals are descriptive and state-conditioned. Full criteria, exclusions, source hashes and zero-denominator conditions are retained in the behavior artifacts."])
