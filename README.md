@@ -10,8 +10,8 @@ The three projects have separate responsibilities:
   cops_analysis tree was separated; the nine functions needed for the existing
   F9 gaze quicklook live in its own helpers/ folder.
 - cops-analysis: preprocessing, modeling, statistics, plots, and analysis tests.
-- cops-data: reserved for a separate task; no repository or data migration was
-  created under that name here.
+- cops-data: raw datasets and verified snapshots. The local human test-data
+  snapshot is under data/human/ and is versioned with Git LFS.
 
 This is a standalone Git repository. It does not import code from vsg or require
 cops-task to be checked out to run the existing empirical analysis. A few optional
@@ -67,6 +67,13 @@ Raw data stays at its existing location. Python notebooks use COPS_DATA_ROOT;
 the existing default is V:\lsr-nienborg\data\CoPs. Set this variable to an actual
 readable CoPs root for another machine. MATLAB legacy scripts also expose their
 own data/output arguments. No drives are mounted automatically.
+
+The sibling cops-data repository now contains a byte-verified copy of the human
+test recordings, including their participant/date/experimental hierarchy. Pass
+project_root=Path.home()/"Documents/cops-data" to the human report pipeline and
+set output_dir to the existing OneDrive or cops-results report folder. Its
+README documents the layout and checksum verifier. Existing report defaults
+continue to use the OneDrive project unless explicitly overridden.
 
 Existing local example data, exports, .vl2_cache, immutable VL2 input bundles,
 frozen deliveries, posterior/model artifacts, R behavioral data and results
