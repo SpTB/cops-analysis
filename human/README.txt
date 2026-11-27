@@ -81,7 +81,8 @@ Optional held-out SM3 states
 
 For an all-two-target pilot, use the existing distance-gated three-state
 model directly. The animal/day workflow requires one-target calibration.
-Keep independently recorded sessions separate. States identify the canonical
+Analyze sessions separately by default; use the explicit pooling workflow
+below when a shared fit across sessions is requested. States identify the canonical
 initially-left target, initially-right target, or non-tracking; identities
 stay fixed when targets cross. No raw MAT file is edited.
 
@@ -138,6 +139,47 @@ fixed; they do not propagate model-fitting or state-label uncertainty.
 Shared parameters without one-target calibration can be weakly
 identified in this small pilot. Hazard difficulty slopes have imposed signs;
 a monotonic occupancy trend is not an unconstrained model discovery.
+
+Explicit pooling across human sessions
+-------------------------------------
+
+pool_human_sessions builds a derived analysis-only MAT from an explicitly
+ordered list of compatible recordings. It selects main trials, requires each
+to be completed/scored, and assigns unique analysis IDs with a CSV/JSON mapping to
+each source session and original trial index. Every trial's gaze, calibration,
+reward center, target positions and clocks remain unchanged. Trials remain
+independent sequences; there is no HMM transition across trial/session gaps.
+Checked global geometry, timing, sampling and mask settings must agree.
+Original raw files and completed separate-session analyses remain unchanged.
+
+From MATLAB, using NEW output directories outside raw data and the Git tree:
+
+  pool_human_sessions({'FIRST_RAW_MAT','SECOND_RAW_MAT'}, 'POOLED_SOURCE_DIRECTORY', {'first','second'});
+  export_human_sm3_inputs('POOLED_SOURCE_DIRECTORY/pooled_session.mat', 'MODEL_INPUT_DIRECTORY');
+
+Verify the pooled arrays against the compatible frozen session inputs before
+fitting. The pooling manifest binds all source hashes and the derived MAT.
+The existing input/fit sidecar's rawSourcePath/rawSourceSha256 field names then
+refer to this analysis-only derived MAT; the pooling manifest retains the
+actual raw recording paths/hashes. Do not treat it as an acquisition recording.
+
+Prepare folds balanced by condition and source session where possible:
+
+  python human/prepare_human_pooled_folds.py --input MODEL_INPUT_DIRECTORY/session_model_inputs.mat --mapping POOLED_SOURCE_DIRECTORY/pooled_trial_mapping.csv --output MODEL_INPUT_DIRECTORY/pooled_folds.csv --n-folds 3 --seed 20261124
+
+Pass --folds MODEL_INPUT_DIRECTORY/pooled_folds.csv and the measured combined
+trial/condition counts to fit_human_sm3.py. Use the same fitting settings and
+convergence review above, then export_human_sm3_ccg with the derived pooled MAT
+as its first argument. build_human_sm3_plots.py accepts --session-label to put
+the participant and pooled session identity on each figure.
+
+This fits shared parameters across the included recordings. Three-fold CV
+holds out whole trials within those sessions; it does not test generalization
+to a new session. Reward locations/calibration/timing can differ per trial and
+must stay visible in provenance. The pooled CCG gives equal weight to trials,
+so source-session proportions can differ by condition. Whole-trial bootstrap
+bands condition on the included sessions and fixed fitted states/parameters;
+they do not estimate between-session or between-person variation.
 
 Repeating QC for another session
 -------------------------------

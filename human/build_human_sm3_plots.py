@@ -532,7 +532,7 @@ def run(input_dir, fit_dir, output, repetitions=1000, seed=20261124, session_lab
                                    "The 5-Hz zero-phase model preparation and 2-Hz CCG filtering preclude physiological latency claims.",
                                    "Descriptive maxima search the entire planned positive-lag window [0,1.5] seconds; boundary maxima have unresolved timing.",
                                    "State inference conditions on the held-out gaze; these CCGs are descriptive, not independent tests of tracking.",
-                                   "One-participant, one-session trial-bootstrap intervals do not establish population effects."],
+                                   "Trial-bootstrap intervals for one participant and the included recording sessions do not establish population or new-session effects."],
                    ccgMethod=ccg_meta.get("stateRule"), ccgSidecarValidation=ccg_meta.get("sidecarValidation"))
     write_json(output / "sm3_plot_summary.json", summary)
     provenance = dict(schema="cops-human-sm3-plot-provenance-v1", bootstrapSeed=int(seed),
