@@ -130,6 +130,79 @@ def _selection_accounting(bundle, n_model_trials):
     return summary
 
 
+def _recording_inventory_counts(bundle, tables):
+    """Keep full recording inventory distinct from files with eligible QC."""
+    contributing_phases = pd.concat(tables).runPhase.value_counts().to_dict()
+    contributing_saved = sum(len(table) for table in tables)
+    records = bundle.get("recordings", [])
+    if records and all("n_saved_trials" in row and "phase_counts" in row for row in records):
+        phases = {}
+        for row in records:
+            for phase, count in row["phase_counts"].items():
+                phases[phase] = phases.get(phase, 0) + int(count)
+        saved = sum(int(row["n_saved_trials"]) for row in records)
+        if sum(phases.values()) != saved or saved < contributing_saved:
+            raise ValueError("Full recording inventory saved/phase counts disagree")
+        scope = "All inventoried recordings, including zero-eligible recordings"
+    else:
+        saved, phases = contributing_saved, contributing_phases
+        scope = "Contributing QC recordings only; full saved-record counts unavailable"
+    return dict(nSavedTrials=saved, phaseCounts=phases, scope=scope,
+                nContributingSavedTrials=contributing_saved, contributingPhaseCounts=contributing_phases)
+
+
+def _native_gaze_page(recording, qc, mapping, figure_dir, recording_index=1):
+    """Render frozen numeric traces; scientific QC caches never need a PNG."""
+    directory = Path(recording["qc_dir"])
+    csv_file, png_file = directory / "representative_gaze.csv", directory / "representative_gaze.png"
+    target = Path(figure_dir) / "representative_gaze.png"
+    if csv_file.is_file():
+        gaze = pd.read_csv(csv_file, float_precision="round_trip")
+        required = {"trialIndex", "timeFromGoSec", "visibility", "gazeXdeg", "gazeYdeg",
+                    "target1Xpx", "target1Ypx", "target2Xpx", "target2Ypx"}
+        if not required <= set(gaze):
+            raise ValueError("Frozen representative-gaze CSV is missing trace columns")
+        gaze = gaze[gaze.timeFromGoSec.between(0, 6)].copy()
+        ids = sorted(gaze.trialIndex.unique())
+        if not ids:
+            raise ValueError("Frozen representative-gaze CSV has no first-six-second GO traces")
+        geometry = qc["geometry"]
+        cx, cy = geometry["fixationCenterPx"]
+        dpp = np.degrees(np.arctan((geometry["monitorWidthCm"]/2)/geometry["viewingDistanceCm"]))/(geometry["screenRect"][2]/2)
+        fig, axes = plt.subplots(2, len(ids), figsize=(11.2, 5.3), sharex=True, squeeze=False, layout="constrained")
+        for column, original in enumerate(ids):
+            data = gaze[gaze.trialIndex == original].sort_values("timeFromGoSec")
+            for row, axis in enumerate(("X", "Y")):
+                center = cx if axis == "X" else cy
+                ax = axes[row, column]
+                ax.plot(data.timeFromGoSec, (data[f"target1{axis}px"]-center)*dpp, color="#3678ad", label="Saved target 1", linewidth=1)
+                ax.plot(data.timeFromGoSec, (data[f"target2{axis}px"]-center)*dpp, color="#c86a46", label="Saved target 2", linewidth=1)
+                ax.plot(data.timeFromGoSec, data[f"gaze{axis}deg"], color="#273b42", label="Native gaze", linewidth=.75, alpha=.9)
+                style(ax, "Time from GO (s)" if row == 1 else None, f"{axis} position (deg)")
+                ax.set_xlim(0, 6)
+            axes[0, column].set_title(f"Source trial {int(original)} | visibility {data.visibility.iloc[0]:.1f}", loc="left")
+        axes[0, 0].legend(ncol=3, fontsize=7.8, loc="upper left")
+        fig.suptitle("Native gaze and frame-mapped targets | first 6 seconds", fontsize=14, fontweight="semibold")
+        save(fig, Path(figure_dir), "representative_gaze")
+        evidence = dict(role="frozen_native_gaze_csv", path=str(csv_file), sha256=_sha(csv_file))
+    elif png_file.is_file():
+        shutil.copy2(png_file, target)
+        ids = qc.get("illustrativeTrialIndices", [])
+        evidence = dict(role="frozen_native_gaze_png", path=str(png_file), sha256=_sha(png_file))
+    else:
+        raise FileNotFoundError("Native illustration requires a frozen representative_gaze.csv or existing PNG")
+    examples = []
+    for original in ids:
+        row = mapping[(mapping.sessionIndex == recording_index) & (mapping.originalTrialIndex == original)]
+        if len(row) != 1:
+            raise ValueError("Illustrative native-gaze source trial lacks one exact analysis mapping")
+        examples.append(f"source trial {int(original)} = analysis trial {int(row.globalTrialIndex.iloc[0])}")
+    page = dict(title="Illustrative native gaze", figure="_qc/figures/representative_gaze.png", figure_height=300,
+        caption=f"Recording {recording['session_id']}: " + "; ".join(examples) + ". Native unfiltered gaze; first six seconds. Targets use saved frame logs.",
+        paragraphs=["Examples retain the frozen recording's deterministic selection and original trial indices. This figure renders its numeric trace CSV when available; no gaze is reconstructed, filtered or reprocessed during report layout. SM3 uses separately prepared observations."])
+    return page, evidence
+
+
 def _sum_histograms(qcs):
     out = deepcopy(qcs[0]["timingHistograms"])
     for q in qcs[1:]:
@@ -682,12 +755,15 @@ def prepare_standard_report_data(bundle: dict, output_dir: Path) -> dict:
     groups = groups.sort_values(["referenceOrder", "background", "visibility"]).drop(columns="referenceOrder").reset_index(drop=True)
     groups["groupIndex"] = np.arange(1, len(groups) + 1)
     finite_fraction, n_samples = _weighted_finite([q["native"] for q in qcs])
-    qc = deepcopy(qcs[0]); qc["nSavedTrials"] = sum(len(t) for t in tables); qc["nCompletedMainTrials"] = len(trials)
+    inventory_counts = _recording_inventory_counts(bundle, tables)
+    qc = deepcopy(qcs[0]); qc["nSavedTrials"] = inventory_counts["nSavedTrials"]; qc["nCompletedMainTrials"] = len(trials)
+    qc["nContributingSavedTrials"] = inventory_counts["nContributingSavedTrials"]
+    qc["savedTrialScope"] = inventory_counts["scope"]
     qc["native"] = dict(nEyeSamplesMain=n_samples, weightedFiniteFractionMain=finite_fraction)
     qc["timingHistograms"] = _sum_histograms(qcs)
     epochs, validation = _epoch_data(sessions, qcs, mapping)
     timing = _timing_data(sessions, qcs, trials)
-    phases = pd.concat(tables).runPhase.value_counts().to_dict()
+    phases = inventory_counts["phaseCounts"]
     blocks = trials.groupby(["sessionIndex", "jointBlock"]).ngroups
     stored_centers = trials[["rewardCenterXpx", "rewardCenterYpx"]].drop_duplicates()
     centers = trials[["rewardCenterDisplayXpx", "rewardCenterDisplayYpx"]].drop_duplicates()
@@ -699,20 +775,8 @@ def prepare_standard_report_data(bundle: dict, output_dir: Path) -> dict:
     mapping.to_csv(data_dir / "trial_mapping.csv", index=False, float_format="%.17g")
     groups.to_csv(data_dir / "condition_groups.csv", index=False, float_format="%.17g")
     validation.to_csv(data_dir / "calibration_validation.csv", index=False, float_format="%.17g")
-    native_page = None
-    # Deterministic pooled endpoint examples are the existing first session's
-    # endpoint examples; explicitly identify their original and analysis IDs.
-    native_source = Path(sessions[0]["qc_dir"]) / "representative_gaze.png"
-    if native_source.is_file():
-        shutil.copy2(native_source, figure_dir / "representative_gaze.png")
-        examples = []
-        for original in qcs[0].get("illustrativeTrialIndices", []):
-            row = mapping[(mapping.sessionIndex == 1) & (mapping.originalTrialIndex == original)]
-            if len(row):
-                examples.append(f"source trial {original} = analysis trial {int(row.globalTrialIndex.iloc[0])}")
-        native_page = dict(title="Illustrative native gaze", figure="_qc/figures/representative_gaze.png", figure_height=300,
-            caption=f"Recording {sessions[0]['session_id']}: " + "; ".join(examples) + ". Native unfiltered gaze; first six seconds. Targets use saved frame logs.",
-            paragraphs=["Examples are selected deterministically at the endpoint visibility conditions. They illustrate acquisition data; SM3 uses separately prepared observations, as described in the model methods."])
+    native_page, native_evidence = _native_gaze_page(sessions[0], qcs[0], mapping, figure_dir)
+    sources.append(native_evidence)
     cal_pages, vectors = _calibration_pages(epochs, validation, calibration_dir, "_calibration")
     vectors.to_csv(calibration_dir / "validation_vectors.csv", index=False, float_format="%.17g")
     fit_pages, fit_audit, parameters, history = _fit_pages(bundle["sm3"], fit_dir, "_fit")
@@ -762,7 +826,8 @@ def prepare_standard_report_data(bundle: dict, output_dir: Path) -> dict:
             dict(value=f"{trials.samplingHz.median():.0f} Hz", label="native tracker cadence"), dict(value=f"{observed:.1f} Hz", label="typical recorded flip cadence"),
             dict(value=len(epochs), label="matched calibration epochs"), dict(value=blocks, label="recording-specific reward blocks")],
         overview=[scope + f" {n_recordings} {recording_word}: {selection['main_attempts']} main attempts, {selection['completed_main_attempts']} completed main trials and {len(trials)} eligible two-target trials. "
-                  f"SM3 excludes {selection['one_target_main']} single-target and {selection['aborted_or_unscored_main']} aborted/unscored main attempts. {len(sessions)} recordings contribute model trials; zero-eligible recordings remain in the inventory.",
+                  f"SM3 excludes {selection['one_target_main']} single-target and {selection['aborted_or_unscored_main']} aborted/unscored main attempts. {len(sessions)} recordings contribute model trials; zero-eligible recordings remain in the inventory. "
+                  f"The full inventory contains {qc['nSavedTrials']} saved trial records (" + "; ".join(f"{n} {phase}" for phase,n in phases.items()) + f"); detailed QC covers {inventory_counts['nContributingSavedTrials']} saved records in the contributing files.",
             "Saved target visibility: " + ", ".join(f"{x:g}" for x in sorted(trials.visibility.unique())) + ". Saved motion coherence: " + ", ".join(f"{x:g}" for x in sorted(trials.coherence.unique())) + ". No-background trials remain a separate reference.",
             f"The selected trials cover {blocks} recording-specific reward blocks and {len(centers)} distinct display reward centers. Recording boundaries are marked when multiple recordings are pooled. Original trial indices are preserved in the mapping; analysis indices are unique across recordings."],
         overview_figure="_qc/figures/qc_overview.png", overview_caption="Counts and performance describe this participant. Calibration, timing and inferred-state analyses retain their own denominators.",
@@ -770,7 +835,8 @@ def prepare_standard_report_data(bundle: dict, output_dir: Path) -> dict:
                     caption="Completed/scored main trials; observed flips, native gaze clocks and saved estimates remain distinct.", paragraphs=paragraph),
                dict(title="Methods and reproducibility", table=methods, column_widths=[102, 397], paragraphs=methods_notes)])
     metrics = dict(participant=bundle["participant"], nSessions=n_sessions, nRecordings=n_recordings, nContributingRecordings=len(sessions), selectionSummary=selection, sessionDates=session_dates,
-        recordingDates=recording_dates, nSavedTrials=qc["nSavedTrials"], nSavedTrialsScope="Contributing QC recordings only; full attempted-main inventory is selectionSummary", phaseCounts=phases,
+        recordingDates=recording_dates, nSavedTrials=qc["nSavedTrials"], nSavedTrialsScope=inventory_counts["scope"], phaseCounts=phases,
+        nContributingSavedTrials=inventory_counts["nContributingSavedTrials"], contributingPhaseCounts=inventory_counts["contributingPhaseCounts"],
         foldPolicy=bundle.get("scientific_settings", {}).get("fold_policy", "condition_balanced"),
         foldPolicyNote=bundle.get("scientific_settings", {}).get("fold_policy_note", ""),
         nMainTrials=len(trials), nNativeMainSamples=n_samples, weightedFiniteNativeFraction=finite_fraction,

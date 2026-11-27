@@ -13,10 +13,41 @@ from standard_report_data import (_weighted_finite, _sum_histograms,
                                   _pool_trials, _calibration_vectors, _sha,
                                   _recording_date, _attach_reward_centers,
                                   _fold_policy_prose, _weighted_nll,
-                                  _selection_accounting, _all_trial_fit_data)
+                                  _selection_accounting, _all_trial_fit_data,
+                                  _native_gaze_page, _recording_inventory_counts)
 
 
 class StandardReportDataTests(unittest.TestCase):
+    def test_native_page_renders_frozen_csv_without_cached_png(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);qcdir=root/'qc';figures=root/'figures';qcdir.mkdir();figures.mkdir()
+            source=qcdir/'representative_gaze.csv'
+            rows=[]
+            for original,visibility in [(4,.6),(8,1.)]:
+                for time in [0.,1.,5.9,6.2]:
+                    rows.append(dict(trialIndex=original,visibility=visibility,timeFromGoSec=time,
+                        gazeXdeg=.1*time,gazeYdeg=-.1*time,target1Xpx=900+time,target1Ypx=500,
+                        target2Xpx=1000-time,target2Ypx=580))
+            pd.DataFrame(rows).to_csv(source,index=False);before=source.read_bytes()
+            qc=dict(geometry=dict(fixationCenterPx=[960,540],monitorWidthCm=54,viewingDistanceCm=65,screenRect=[0,0,1920,1080]))
+            mapping=pd.DataFrame(dict(globalTrialIndex=[1,2],sessionIndex=[1,1],originalTrialIndex=[4,8]))
+            page,evidence=_native_gaze_page(dict(qc_dir=str(qcdir),session_id='recording_A'),qc,mapping,figures)
+            self.assertTrue((figures/'representative_gaze.png').is_file())
+            self.assertFalse((qcdir/'representative_gaze.png').exists())
+            self.assertEqual(source.read_bytes(),before)
+            self.assertIn('source trial 4 = analysis trial 1',page['caption'])
+            self.assertIn('source trial 8 = analysis trial 2',page['caption'])
+            self.assertEqual(evidence['role'],'frozen_native_gaze_csv')
+
+    def test_full_inventory_counts_include_zero_eligible_recording(self):
+        records=[dict(n_saved_trials=n,phase_counts=dict(pre=1,main=n-1)) for n in [10,15,2,11,10,11]]
+        tables=[pd.DataFrame(dict(runPhase=['pre']*5+['main']*52))]
+        result=_recording_inventory_counts(dict(recordings=records),tables)
+        self.assertEqual(result['nSavedTrials'],59)
+        self.assertEqual(result['phaseCounts'],dict(pre=6,main=53))
+        self.assertEqual(result['nContributingSavedTrials'],57)
+        self.assertEqual(result['contributingPhaseCounts'],dict(main=52,pre=5))
+
     def test_zero_test_observations_do_not_poison_weighted_nll(self):
         self.assertEqual(_weighted_nll([2., np.nan, 4.], [10, 0, 10]), 3.)
         self.assertTrue(np.isnan(_weighted_nll([np.nan], [0])))

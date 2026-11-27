@@ -20,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 import numpy as np
 import pandas as pd
@@ -70,10 +71,21 @@ def _read(path):
     return json.loads(Path(path).read_text(encoding="utf-8-sig"))
 
 
+def _permission_retry(operation):
+    """Retry transient permission locks with 1.1 seconds of total backoff."""
+    for delay in (.05,.15,.3,.6,None):
+        try:
+            return operation()
+        except PermissionError:
+            if delay is None:raise
+            time.sleep(delay)
+
+
 def _atomic(path, content):
     path = Path(path); path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name+".pending")
-    temporary.write_bytes(content); temporary.replace(path)
+    temporary.write_bytes(content)
+    _permission_retry(lambda:temporary.replace(path))
 
 
 def _participant_key(value):
@@ -947,7 +959,7 @@ def _mirror_version(source,destination,plan):
             raise RuntimeError("Mirror manifest differs after copying")
         # Same-filesystem rename publishes only a fully verified tree. Never
         # delete or replace an existing immutable mirror version.
-        pending.rename(destination)
+        _permission_retry(lambda:pending.rename(destination))
     except Exception as error:
         raise RuntimeError(f"Mirror publication failed; existing versions preserved, staging retained at {pending}: {error}") from error
     validate_report_version(destination,plan)

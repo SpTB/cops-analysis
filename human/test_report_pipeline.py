@@ -78,6 +78,64 @@ def seal_all_trial(folder):
 
 
 class PipelineTests(unittest.TestCase):
+    def test_atomic_directory_rename_retries_one_transient_permission_error(self):
+        with TemporaryDirectory() as d:
+            plan=rendered_fixture(d);source=Path(plan["report_version_dir"]);target=Path(plan["mirror_version_dir"])
+            original=Path.rename;calls=[]
+            def rename(path,destination):
+                calls.append((path,destination))
+                if len(calls)==1:raise PermissionError("[WinError 5] transient scanner lock")
+                return original(path,destination)
+            with patch.object(Path,"rename",new=rename),patch.object(pipeline.time,"sleep") as sleep:
+                pipeline._mirror_version(source,target,plan)
+            self.assertEqual(len(calls),2);sleep.assert_called_once_with(.05)
+            self.assertEqual(pipeline.sha256(source/"report_manifest.json"),pipeline.sha256(target/"report_manifest.json"))
+            self.assertFalse(list(target.parent.glob("."+target.name+".pending-*")))
+
+    def test_persistent_directory_permission_error_preserves_pending_and_existing_destination(self):
+        with TemporaryDirectory() as d:
+            plan=rendered_fixture(d);source=Path(plan["report_version_dir"]);target=Path(plan["mirror_version_dir"])
+            calls=[]
+            def locked(path,destination):
+                calls.append((path,destination))
+                if len(calls)==1:
+                    destination.mkdir();(destination/"existing.txt").write_bytes(b"preserve concurrent destination")
+                raise PermissionError("[WinError 5] persistent access denied")
+            with patch.object(Path,"rename",new=locked),patch.object(pipeline.time,"sleep") as sleep:
+                with self.assertRaisesRegex(RuntimeError,"staging retained"):
+                    pipeline._mirror_version(source,target,plan)
+            self.assertEqual(len(calls),5)
+            self.assertEqual([call.args[0] for call in sleep.call_args_list],[.05,.15,.3,.6])
+            self.assertEqual((target/"existing.txt").read_bytes(),b"preserve concurrent destination")
+            pending=list(target.parent.glob("."+target.name+".pending-*"))
+            self.assertEqual(len(pending),1)
+            pipeline.validate_report_version(pending[0],plan)
+
+    def test_atomic_file_replace_permission_retry_and_persistent_failure_preserve_bytes(self):
+        with TemporaryDirectory() as d:
+            path=Path(d)/"stable.txt";path.write_bytes(b"old");original=Path.replace;calls=[]
+            def once(temporary,target):
+                calls.append(temporary)
+                if len(calls)==1:raise PermissionError("transient file lock")
+                return original(temporary,target)
+            with patch.object(Path,"replace",new=once),patch.object(pipeline.time,"sleep") as sleep:
+                pipeline._atomic(path,b"published")
+            self.assertEqual(path.read_bytes(),b"published");self.assertEqual(len(calls),2)
+            sleep.assert_called_once_with(.05)
+            with patch.object(Path,"replace",side_effect=PermissionError("persistent lock")) as replace,patch.object(pipeline.time,"sleep"):
+                with self.assertRaises(PermissionError):pipeline._atomic(path,b"pending new version")
+            self.assertEqual(replace.call_count,5)
+            self.assertEqual(path.read_bytes(),b"published")
+            self.assertEqual(path.with_name(path.name+".pending").read_bytes(),b"pending new version")
+
+    def test_atomic_retry_does_not_retry_nonpermission_failures(self):
+        calls=[]
+        def missing():
+            calls.append(1);raise FileNotFoundError("not a transient permission lock")
+        with patch.object(pipeline.time,"sleep") as sleep:
+            with self.assertRaises(FileNotFoundError):pipeline._permission_retry(missing)
+        self.assertEqual(len(calls),1);sleep.assert_not_called()
+
     def test_relocated_ccg_uses_explicit_input_override_without_fit_or_sidecar_rewrite(self):
         with TemporaryDirectory() as d:
             root=Path(d);inputs=root/"canonical-input.mat";inputs.write_bytes(b"same frozen input bytes")
