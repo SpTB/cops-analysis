@@ -53,6 +53,18 @@ def test_state_summaries_cannot_be_silently_omitted():
         compose_content(base,data,behavior,'x.png')
 
 
+def test_methods_report_actual_cv_design_and_separate_final_fit():
+    base,data,behavior=fixture()
+    base['pages'][-1]['table'].append(['SM3','Old design'])
+    data['metrics']={'fit':{'config':{'n_folds':5}}}
+    content=compose_content(base,data,behavior,'x.png')
+    methods=dict(content['pages'][-1]['table'][1:])
+    assert '5-fold whole-trial CV' in methods['SM3']
+    assert 'separate final all-eligible-trial fit' in methods['SM3']
+    assert 'held-out filtered CV predictions' in methods['SM3']
+    assert 'pairwise transition posteriors' in methods['State summaries']
+
+
 def test_artifact_figures_cannot_escape_output(tmp_path):
     (tmp_path/'qc.png').write_bytes(b'placeholder')
     content={'overview_figure':'qc.png','pages':[{'figure':'../outside.png'}]}

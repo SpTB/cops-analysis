@@ -82,7 +82,11 @@ def compose_content(base, data, behavior, ccg_figure):
         paragraphs=[
           'Gaze is filtered at 2 Hz. Curves retain the established actual-frame-to-target-step mapping, minimum 0.1-s run/chunk rules, no bridging, and equal-trial aggregation. Bands are pointwise 95% whole-trial bootstrap intervals.',
           'These are descriptive state-conditioned associations. The same gaze contributes to state inference and zero-phase model preparation has lookahead. Held-out parameters do not make the labels independent tracking validation or establish physiological latency.'])
+    folds = data.get('metrics', {}).get('fit', {}).get('config', {}).get('n_folds')
+    cv_design = f'{folds}-fold whole-trial CV' if folds is not None else 'Whole-trial CV'
     replacements = {
+      'SM3': f'Existing distance-gated three-state model; {cv_design}; separate final all-eligible-trial fit for parameter estimates; fixed initial-left/right target identities. State and CCG summaries retain held-out filtered CV predictions.',
+      'State-conditioned CCG': 'Held-out filtered strict-MAP L/R runs; N/ties/missing excluded; no bridging; 0.1-s minimum; 2-Hz gaze; step timebase; equal-trial aggregation.',
       'Vector CCG': 'Existing plotCCG2/ccg, conditioned on held-out filtered SM3 L/R MAP states. N, ties and missing states excluded; no geometric closer-target proxy is used for the main CCG.',
       'Controls': 'No-background reference kept separate. Smoothed-state CCG sensitivity and per-lag trial support retained in the report artifacts.',
       'Uncertainty': '1,000 whole-trial bootstrap resamples within condition (seed 20261124); pointwise 95% bands require at least two supported trials. Fitted states/parameters are fixed; no population or new-session inference.',
@@ -90,6 +94,9 @@ def compose_content(base, data, behavior, ccg_figure):
     methods['table'] = [
         [row[0], replacements.get(row[0], row[1])] if len(row) == 2 else row
         for row in methods.get('table', [])]
+    if any(row[0] == 'SM3' for row in methods['table']):
+        index = next(i for i, row in enumerate(methods['table']) if row[0] == 'SM3')
+        methods['table'].insert(index+1, ['State summaries', 'Actual elapsed-time occupancy and authentic pairwise transition posteriors; observed adjacent steps only; missing time separate; no transitions across trial or recording boundaries.'])
     # Keep the existing methods layout. Detailed definitions remain in the
     # respective model/selection/bias pages and machine-readable manifests.
     methods['paragraphs'] = [
@@ -132,7 +139,7 @@ def materialize_ccg(bundle, output):
     records = bundle['sessions']
     days = sorted({str(r.get('recording_date') or r.get('recording_time') or r['session_id'])[:10] for r in records})
     date_label = days[0] if len(days)==1 else ' + '.join(days)
-    label = f"{bundle['participant']} | {date_label} session ({len(records)} recording{'s' if len(records)!=1 else ''})"
+    label = f"{bundle['participant']} | {date_label} session ({len(records)} contributing recording{'s' if len(records)!=1 else ''})"
     destination = output/'figures'
     destination.mkdir(exist_ok=True)
     plot_ccg(bootstrap, groups, summary['curveChecks'], destination, label)

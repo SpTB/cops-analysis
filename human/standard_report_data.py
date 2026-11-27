@@ -181,7 +181,9 @@ def _native_gaze_page(recording, qc, mapping, figure_dir, recording_index=1):
                 style(ax, "Time from GO (s)" if row == 1 else None, f"{axis} position (deg)")
                 ax.set_xlim(0, 6)
             axes[0, column].set_title(f"Source trial {int(original)} | visibility {data.visibility.iloc[0]:.1f}", loc="left")
-        axes[0, 0].legend(ncol=3, fontsize=7.8, loc="upper left")
+        handles, labels = axes[0, 0].get_legend_handles_labels()
+        fig.legend(handles, labels, ncol=3, fontsize=8, loc="upper center",
+                   bbox_to_anchor=(.5, 0))
         fig.suptitle("Native gaze and frame-mapped targets | first 6 seconds", fontsize=14, fontweight="semibold")
         save(fig, Path(figure_dir), "representative_gaze")
         evidence = dict(role="frozen_native_gaze_csv", path=str(csv_file), sha256=_sha(csv_file))
@@ -199,7 +201,7 @@ def _native_gaze_page(recording, qc, mapping, figure_dir, recording_index=1):
         examples.append(f"source trial {int(original)} = analysis trial {int(row.globalTrialIndex.iloc[0])}")
     page = dict(title="Illustrative native gaze", figure="_qc/figures/representative_gaze.png", figure_height=300,
         caption=f"Recording {recording['session_id']}: " + "; ".join(examples) + ". Native unfiltered gaze; first six seconds. Targets use saved frame logs.",
-        paragraphs=["Examples retain the frozen recording's deterministic selection and original trial indices. This figure renders its numeric trace CSV when available; no gaze is reconstructed, filtered or reprocessed during report layout. SM3 uses separately prepared observations."])
+        paragraphs=["Examples are selected deterministically at the first contributing recording's endpoint visibility levels. Native gaze is unfiltered; gaps are retained. SM3 uses separate prepared observations."])
     return page, evidence
 
 
@@ -259,11 +261,11 @@ def _pool_trials(tables, mapping, session_ids):
 
 
 def _session_lines(ax, trials):
-    for _, part in trials.groupby("sessionIndex", sort=True):
+    for recording_index, part in trials.groupby("sessionIndex", sort=True):
         first, last = part.trialIndex.min(), part.trialIndex.max()
         if first != trials.trialIndex.min():
             ax.axvline(first - .5, color=GRAY, linestyle="--", linewidth=.85, alpha=.8)
-        ax.text((first + last) / 2, .98, "Recording " + str(part.sessionId.iloc[0]), transform=ax.get_xaxis_transform(),
+        ax.text((first + last) / 2, .98, f"R{int(recording_index)}", transform=ax.get_xaxis_transform(),
                 ha="center", va="top", fontsize=7, color=GRAY)
 
 
@@ -708,7 +710,7 @@ def _fit_pages(sm3, output, relative):
     convergence = final_audit["convergence"]
     page2 = dict(title="SM3 final all-trial parameters and interpretation", figure=f"{relative}/sm3_fit_parameters.png", figure_height=280,
         caption="Final parameter estimates come from a separate fit to all eligible trials, never an average or selection of fold estimates. The fitted switch parameter is not an observed switch rate or bout duration. CV states used elsewhere remain held out.",
-        table=[["Parameter fit", "Motor SD (deg)", "Velocity scaling beta", "Fitted latency (ms)"]] + shared,
+        table=[["Fit", "Motor SD (deg)", "Velocity scaling beta", "Fitted latency (ms)"]] + shared,
         column_widths=[50, 120, 150, 179],
         paragraphs=[f"All-trial training NLL: {_num(final_audit['trainingNll'],4)} per observation; selected start {final_audit['selectedStart']} using training NLL only. Selected optimization converged: {convergence['converged']}; all starts converged: {final_audit['allStartsConverged']}; all inner optimizers successful: {final_audit['allInnerOptimizersSuccessful']}. These are in-sample fit diagnostics, not held-out performance.",
             "Parameters at configured bounds: " + (", ".join(bound_names) if bound_names else "none") + ". A boundary value is constrained by the fit and is not a measured physiological latency.",
@@ -730,6 +732,12 @@ def prepare_standard_report_data(bundle: dict, output_dir: Path) -> dict:
         raise ValueError("At least one explicit recording session is required")
     recording_dates = [_recording_date(recording) for recording in sessions]
     session_dates = sorted(set(recording_dates)); n_sessions = len(session_dates)
+    recording_labels = []
+    for index, (recording, day) in enumerate(zip(sessions, recording_dates), 1):
+        match = re.search(r"(?:^|_)(\d{2})(\d{2})$", str(recording["session_id"]))
+        time_label = f"{match[1]}:{match[2]}" if match else str(recording.get("recording_time", recording["session_id"]))
+        recording_labels.append(f"R{index} = " + (day + " " if n_sessions > 1 else "") + time_label)
+    recording_caption = "Plot labels identify contributing recordings: " + "; ".join(recording_labels) + "."
     qcs, tables = [], []
     sources = []
     sources.append(dict(role="report_preparation_code", path=str(Path(__file__).resolve()), sha256=_sha(__file__)))
@@ -830,9 +838,9 @@ def prepare_standard_report_data(bundle: dict, output_dir: Path) -> dict:
                   f"The full inventory contains {qc['nSavedTrials']} saved trial records (" + "; ".join(f"{n} {phase}" for phase,n in phases.items()) + f"); detailed QC covers {inventory_counts['nContributingSavedTrials']} saved records in the contributing files.",
             "Saved target visibility: " + ", ".join(f"{x:g}" for x in sorted(trials.visibility.unique())) + ". Saved motion coherence: " + ", ".join(f"{x:g}" for x in sorted(trials.coherence.unique())) + ". No-background trials remain a separate reference.",
             f"The selected trials cover {blocks} recording-specific reward blocks and {len(centers)} distinct display reward centers. Recording boundaries are marked when multiple recordings are pooled. Original trial indices are preserved in the mapping; analysis indices are unique across recordings."],
-        overview_figure="_qc/figures/qc_overview.png", overview_caption="Counts and performance describe this participant. Calibration, timing and inferred-state analyses retain their own denominators.",
+        overview_figure="_qc/figures/qc_overview.png", overview_caption="Counts and performance describe this participant. Calibration, timing and inferred-state analyses retain their own denominators. " + recording_caption,
         pages=[dict(title="Clocks and recording quality", figure="_qc/figures/timing_quality.png", figure_height=305,
-                    caption="Completed/scored main trials; observed flips, native gaze clocks and saved estimates remain distinct.", paragraphs=paragraph),
+                    caption="Completed/scored main trials; observed flips, native gaze clocks and saved estimates remain distinct. " + recording_caption, paragraphs=paragraph),
                dict(title="Methods and reproducibility", table=methods, column_widths=[102, 397], paragraphs=methods_notes)])
     metrics = dict(participant=bundle["participant"], nSessions=n_sessions, nRecordings=n_recordings, nContributingRecordings=len(sessions), selectionSummary=selection, sessionDates=session_dates,
         recordingDates=recording_dates, nSavedTrials=qc["nSavedTrials"], nSavedTrialsScope=inventory_counts["scope"], phaseCounts=phases,
