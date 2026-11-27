@@ -72,6 +72,26 @@ verifyError(testCase, @() pool_human_sessions(files, ...
     fullfile(testCase.TestData.workspace, 'derived')), 'pool_human_sessions:IncompatibleGlobals');
 end
 
+function testExcludesIncompleteAndSingleTargetWithoutRenumberingSource(testCase)
+[files, sources] = writeSources(testCase.TestData.workspace);
+ex = sources{1}; ex.Trials(3).trialCompleted = false; ex.Trials(3).trialScored = false;
+save(files{1}, 'ex', '-v7');
+ex = sources{2}; ex.Trials(2).target_num = 1; save(files{2}, 'ex', '-v7');
+before = cellfun(@readBytes, files, 'UniformOutput', false);
+out = fullfile(testCase.TestData.workspace, 'selected');
+manifest = pool_human_sessions(files, out, {'early','late'});
+pooled = load(fullfile(out, 'pooled_session.mat'));
+verifyEqual(testCase, manifest.nMainTrials, 2);
+verifyEqual(testCase, [pooled.pooledTrialMapping.originalTrialIndex], [2 3]);
+verifyEqual(testCase, [pooled.pooledTrialMapping.sessionIndex], [1 2]);
+verifyEqual(testCase, pooled.ex.Trials(1).TrialStart, sources{1}.Trials(2).TrialStart);
+verifyEqual(testCase, pooled.ex.Trials(2).TrialStart, sources{2}.Trials(3).TrialStart);
+for i=1:2, verifyEqual(testCase, readBytes(files{i}), before{i}); end
+[ids, audit] = select_human_sm3_trials(ex);
+verifyEqual(testCase, ids, 3);
+verifyEqual(testCase, audit.exclusionReason(2), "not a two-target trial");
+end
+
 function testRejectsMissingTrialCalibrationAndRewardFallback(testCase)
 [files, sources] = writeSources(testCase.TestData.workspace);
 ex = sources{2}; ex.Trials(2).eyeCal = struct; save(files{2}, 'ex', '-v7');
@@ -80,6 +100,23 @@ verifyError(testCase, @() pool_human_sessions(files, ...
 ex = sources{2}; ex.Trials(2).gaussRewardCenterNorm = []; save(files{2}, 'ex', '-v7');
 verifyError(testCase, @() pool_human_sessions(files, ...
     fullfile(testCase.TestData.workspace, 'no-center')), 'pool_human_sessions:TrialRewardCenter');
+end
+
+function testSourceMetadataDoesNotPreventNativePooling(testCase)
+[files, sources] = writeSources(testCase.TestData.workspace);
+ex = sources{2}; ex.setup.refreshRate = 119.998;
+ex.setup.adc.Channels = 0;
+for j=1:numel(ex.Trials), ex.Trials(j).adcChannels=0; end
+save(files{2}, 'ex', '-v7');
+out = fullfile(testCase.TestData.workspace, 'native-metadata');
+manifest = pool_human_sessions(files, out);
+pooled = load(fullfile(out, 'pooled_session.mat'));
+verifyEqual(testCase, manifest.sources(2).recordedRefreshRateHz, 119.998);
+verifyEqual(testCase, manifest.sources(2).scheduledAdcChannels, 0);
+verifyEqual(testCase, pooled.ex.Trials(3).adcChannels, 0);
+verifyEqual(testCase, pooled.ex.Trials(1).adcChannels, [6 7]);
+verifyFalse(testCase, isfield(pooled.ex.setup, 'refreshRate'));
+verifyFalse(testCase, isfield(pooled.ex.setup.adc, 'Channels'));
 end
 
 function testRejectsDuplicatePathAndCopiedSource(testCase)
@@ -125,7 +162,7 @@ for j = 1:3
         'TrialEnd', base+j+.2, 'times', struct('stimOn', base+j+.05), ...
         'nsteps', 3, 'flip_info', [base+j+.05; base+j+.083], ...
         'frameStep', [1 2 3], 'frameState', [1 1 1], ...
-        'trialCompleted', true, 'trialScored', true, 'runPhase', 'main', ...
+        'trialCompleted', true, 'trialScored', true, 'runPhase', 'main', 'adcChannels', [6 7], ...
         'background_noise_lvl', 1, 'target_visibility', .6+.1*j, ...
         'coherence', 1, 'target_num', 2, 'gaussRewardCenterNorm', session * [.1 .3], ...
         'gaussRewardCenterPx', [141 487] + (session-1)*[485 210]);

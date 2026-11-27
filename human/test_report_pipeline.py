@@ -33,7 +33,7 @@ def report_plan(root):
         notebook_published_path=str(primary/"generate_report.ipynb"),mirror_notebook=str(mirror/"generate_report.ipynb"),
         notebook_source_sha256=pipeline.sha256(pipeline.ROOT/"human/generate_report.ipynb"),
         steps=[dict(stage="fit",action="reuse",directory="fixture-fit")],sessions=[],
-        sm3=dict(fit_dir="fixture-fit",input_file="fixture-input"))
+        sm3=dict(fit_dir="fixture-fit",all_trial_fit_dir="fixture-fit/all_trials",input_file="fixture-input"))
 
 
 def rendered_fixture(root):
@@ -47,7 +47,148 @@ def rendered_fixture(root):
     return plan
 
 
+def all_trial_fixture(root):
+    cv=Path(root)/"fit";full=cv/"all_trials";full.mkdir(parents=True)
+    source={name:pipeline.sha256(pipeline.ROOT/name) for name in pipeline.SCIENTIFIC_FILES}
+    config=dict(schema="human-direct-sm3-cv-v1",n_folds=5,input_export_sha256="input",raw_source_sha256="raw",
+        base_defaults={},sm3_defaults={},seed=20261124,n_trials=10,starts=[{}, {}, {}],maxiter=160,block_cycles=128,
+        block_tol=1e-6,source_hashes=source)
+    (cv/"fit_config.json").write_bytes(pipeline._json(config))
+    final=dict(config,schema="human-direct-sm3-all-trials-v1",fit_role="all_trials",held_out=False,
+        parent_cv_fit_config_sha256=pipeline.sha256(cv/"fit_config.json"))
+    final.pop("n_folds")
+    (full/"fit_config.json").write_bytes(pipeline._json(final))
+    status=dict(converged=True,completed_cycles=2,last_cycle_improvement=4.-3.999999,
+        stopping_threshold=4e-6,reached_cycle_budget=False,optimizer_success=True)
+    starts=[dict(start=i+1,training_objective=objective,convergence=status) for i,objective in enumerate([4.,3.9,4.1])]
+    diagnostic=dict(heldOut=False,nTrials=10,all_inner_optimizers_successful=True,all_starts_converged=True,
+        starts=starts,convergence=status,selected_start=2,training_objectives=[4.,3.9,4.1])
+    (full/"fit_diagnostics.json").write_bytes(pipeline._json(diagnostic))
+    (full/"optimization_history.json").write_bytes(pipeline._json([dict(cycle=1,nll_per_obs=4.),dict(cycle=2,nll_per_obs=3.999999)]))
+    pd.DataFrame(dict(condition_index=[1,2],optimizer_success=[True,True],train_trial_count=[5,5])).to_csv(full/"parameters_by_condition.csv",index=False)
+    for name in ["sm3_model.joblib",*(f"start_{i:02d}.joblib" for i in range(1,4))]:
+        (full/name).write_bytes(b"unit test model bytes; never unpickled")
+    seal_all_trial(full)
+    return cv,full
+
+
+def seal_all_trial(folder):
+    files={p.name:pipeline.sha256(p) for p in Path(folder).iterdir() if p.is_file() and p.name!="completion_manifest.json"}
+    (Path(folder)/"completion_manifest.json").write_bytes(pipeline._json(dict(files=files)))
+
+
 class PipelineTests(unittest.TestCase):
+    def test_relocated_ccg_uses_explicit_input_override_without_fit_or_sidecar_rewrite(self):
+        with TemporaryDirectory() as d:
+            root=Path(d);inputs=root/"canonical-input.mat";inputs.write_bytes(b"same frozen input bytes")
+            source=root/"source.mat";source.write_bytes(b"source")
+            prediction=root/"heldout_predictions.mat"
+            savemat(prediction,dict(hmm=dict(meta=dict(inputExportPath="missing_historical/input.mat",
+                inputExportSha256=pipeline.sha256(inputs)))))
+            before=prediction.read_bytes();ccg=root/"new-ccg"
+            step=dict(stage="ccg",action="compute",directory=str(ccg),source_file=str(source),
+                prediction_file=str(prediction),input_file=str(inputs),identity={})
+            plan=dict(cache_dir=str(root/"cache"),sm3=dict(input_file=str(inputs)),
+                steps=[dict(stage="fit",action="reuse"),step])
+            commands=[]
+            with patch.object(pipeline,"_run",side_effect=lambda command,log:commands.append(command)), \
+                    patch.object(pipeline,"_matlab",return_value="fixture-matlab"), \
+                    patch.object(pipeline,"_module",side_effect=AssertionError("No model fitting needed")):
+                pipeline._execute(plan,None,None)
+            script=(ccg/"pipeline_export.m").read_text()
+            expected="export_human_sm3_ccg("+",".join(pipeline._matlab_quote(p) for p in (source,prediction,ccg,inputs))+");"
+            self.assertIn(expected,script)
+            self.assertNotIn("missing_historical",script)
+            self.assertEqual(prediction.read_bytes(),before)
+            self.assertEqual(len(commands),1)
+
+    def test_cv_model_requires_sealed_hash_and_tamper_is_rejected_without_loading(self):
+        self.assertIn("sm3_model.joblib",pipeline.CV_REQUIRED_ARTIFACTS)
+        with TemporaryDirectory() as d:
+            root=Path(d);model=root/"sm3_model.joblib";model.write_bytes(b"sealed model, never unpickled")
+            manifest=dict(files=[dict(path=model.name,sha256=pipeline.sha256(model))])
+            (root/"pipeline_artifact_manifest.json").write_bytes(pipeline._json(manifest))
+            pipeline.CacheIndex([root]).verify(model)
+            model.write_bytes(b"different internally consistent model must not be accepted")
+            with self.assertRaisesRegex(ValueError,"No matching recorded artifact hash"):
+                pipeline.CacheIndex([root]).verify(model)
+
+    def test_final_fit_requires_role_helper_hash_and_all_start_convergence(self):
+        with TemporaryDirectory() as d:
+            cv,full=all_trial_fixture(d)
+            self.assertTrue(pipeline.validate_all_trial_fit(full,cv)["all_trial_fit_converged"])
+            diagnostic=json.loads((full/"fit_diagnostics.json").read_text())
+            diagnostic["all_starts_converged"]=False
+            (full/"fit_diagnostics.json").write_bytes(pipeline._json(diagnostic));seal_all_trial(full)
+            with self.assertRaisesRegex(ValueError,"All final-fit starts"):
+                pipeline.validate_all_trial_fit(full,cv)
+            diagnostic["all_starts_converged"]=True
+            (full/"fit_diagnostics.json").write_bytes(pipeline._json(diagnostic))
+            config=json.loads((full/"fit_config.json").read_text())
+            config["source_hashes"]["human/sm3_full_fit.py"]="different"
+            (full/"fit_config.json").write_bytes(pipeline._json(config));seal_all_trial(full)
+            with self.assertRaisesRegex(ValueError,"helper/source"):
+                pipeline.validate_all_trial_fit(full,cv)
+
+    def test_append_all_trial_reuses_frozen_cv_files_and_existing_folds(self):
+        with TemporaryDirectory() as d:
+            root=Path(d);fit=root/"fit";fit.mkdir()
+            for name in ("fit_config.json","folds.csv","heldout_predictions.mat"):(fit/name).write_bytes(b"frozen CV")
+            source=root/"source.mat";source.write_bytes(b"source")
+            inputs=root/"inputs.mat";inputs.write_bytes(b"inputs")
+            step=dict(stage="fit",action="complete_all_trial",directory=str(fit),input_file=str(inputs),source_file=str(source),
+                session_balanced=False,n_folds=5,seed=20261124,cycles=128,maxiter=160,starts=3,jobs=3,
+                expected_trials=10,expected_conditions=2,identity={})
+            plan=dict(cache_dir=str(root/"cache"),sessions=[],steps=[step])
+            before={p.name:(pipeline.sha256(p),p.stat().st_mtime_ns) for p in fit.iterdir()}
+            commands=[]
+            def fitter(command,log):
+                commands.append(command);(fit/"all_trials").mkdir();(fit/"all_trials/result.txt").write_text("appended")
+            with patch.object(pipeline,"_run",side_effect=fitter),patch.object(pipeline,"validate_pooled_inputs",return_value={}), \
+                    patch.object(pipeline,"validate_fit_convergence",return_value={}),patch.object(pipeline,"validate_all_trial_fit",return_value={}):
+                pipeline._execute(plan,None,None)
+            self.assertEqual(before,{p.name:(pipeline.sha256(p),p.stat().st_mtime_ns) for p in fit.iterdir() if p.is_file()})
+            self.assertIn("--all-trial-fit",commands[0]);self.assertIn(fit/"folds.csv",commands[0])
+            self.assertFalse((fit/"planned_folds.csv").exists())
+            self.assertTrue((fit/"all_trials/pipeline_artifact_manifest.json").exists())
+
+    def test_hierarchical_experimental_priority_and_qc_only_recording_inventory(self):
+        with TemporaryDirectory() as d:
+            root=Path(d);day=root/"data/human/t004/2026.11.25";(day/"experimental").mkdir(parents=True)
+            active=session((12,43,0),n=4)
+            mixed=session((15,3,0),n=4);mixed["Trials"][0]["target_num"]=1;mixed["Trials"][-1]["trialCompleted"]=0
+            aborted=session((15,25,0),n=1);aborted["Trials"][0]["trialCompleted"]=0
+            for name,ex in (("t004_12.43.task.mat",active),("t004_15.03.task.mat",mixed),("t004_15.25.task.mat",aborted)):
+                savemat(day/"experimental"/name,dict(ex=ex))
+            (day/"retired").mkdir();savemat(day/"retired/t004_14.59.task.mat",dict(ex=session((14,59,0),n=10)))
+            practice=day/"retired/instruction_practice";practice.mkdir()
+            savemat(practice/"arbitrary-name.mat",dict(ex=session((13,0,0),n=10)))
+            calibration=day/"t004_12.42.EyeCal";calibration.mkdir()
+            savemat(calibration/"t004_12.42.EyeCal.mat",dict(ex=dict(eyeCal=dict(native=dict(savedAtPTB=1.)))))
+            plan=pipeline.prepare_plan("t004",root,mirror_dir=False)
+            self.assertEqual((plan["n_recordings"],plan["n_contributing_recordings"]),(3,2))
+            self.assertEqual(plan["selection_summary"]["main_attempts"],9)
+            self.assertEqual(plan["selection_summary"]["sm3_eligible_trials"],6)
+            self.assertEqual(plan["selection_summary"]["one_target_main"],1)
+            self.assertEqual(plan["selection_summary"]["aborted_or_unscored_main"],2)
+            self.assertEqual(len(next(s for s in plan["steps"] if s["stage"]=="pool")["raw_files"]),2)
+            self.assertTrue(any(not s["sm3_eligible"] for s in plan["recordings"]))
+            self.assertTrue(all("experimental" in s["raw_file"] for s in plan["sessions"]))
+            self.assertTrue(any("authoritative experimental" in s["reason"] for s in plan["excluded_files"]))
+
+    def test_five_folds_sparse_heldout_cells_do_not_silently_downgrade(self):
+        with TemporaryDirectory() as d:
+            root=Path(d);folder=root/"data/human/t004";folder.mkdir(parents=True)
+            ex=session(n=6)
+            for i,t in enumerate(ex["Trials"]):t["target_visibility"]=.6 if i<3 else 1.
+            savemat(folder/"t004_15.32.task.mat",dict(ex=ex))
+            plan=pipeline.prepare_plan("t004",root,mirror_dir=False)
+            self.assertEqual(plan["scientific_settings"]["n_folds"],5)
+            self.assertTrue(plan["scientific_settings"]["allow_sparse_heldout"])
+            with self.assertRaisesRegex(ValueError,"fewer than the requested 5"):
+                pipeline.prepare_plan("t004",root,mirror_dir=False,allow_sparse_heldout=False)
+            explicit=pipeline.prepare_plan("t004",root,mirror_dir=False,n_folds=3,allow_sparse_heldout=False)
+            self.assertEqual(explicit["scientific_settings"]["n_folds"],3)
     def test_new_report_snapshot_mirror_and_repeat_reuses_without_timestamp_changes(self):
         with TemporaryDirectory() as d:
             plan=report_plan(d);version=Path(plan["report_version_dir"])
@@ -55,6 +196,7 @@ class PipelineTests(unittest.TestCase):
                 (version/"t017_report.pdf").write_bytes(b"fixture binary; no document authoring")
                 log.write_text("finished fixture builder\n")
             with patch.object(pipeline,"_execute") as execute,patch.object(pipeline,"validate_fit_convergence",return_value={}), \
+                    patch.object(pipeline,"validate_all_trial_fit",return_value={}), \
                     patch.object(pipeline,"validate_pooled_inputs",return_value={}),patch.object(pipeline,"_pdf_python",return_value="fixture-python"), \
                     patch.object(pipeline,"_run",side_effect=builder) as run:
                 result=pipeline._generate_single(plan,None,None,None)
@@ -112,7 +254,7 @@ class PipelineTests(unittest.TestCase):
     def test_mirror_configuration_does_not_change_render_identity_and_false_disables(self):
         with TemporaryDirectory() as d:
             root=Path(d);folder=root/"data/human/t017";folder.mkdir(parents=True)
-            savemat(folder/"t17_15.32.task.mat",dict(ex=session(n=3)))
+            savemat(folder/"t17_15.32.task.mat",dict(ex=session(n=5)))
             first=pipeline.prepare_plan("t017",root,mirror_dir=root/"mirror-one")
             with patch.dict("os.environ",{"COPS_REPORT_MIRROR_DIR":str(root/"mirror-two")}):
                 second=pipeline.prepare_plan("t017",root,mirror_dir=False)
@@ -180,7 +322,7 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(len(records[0]["calibration_files"]),1)
             self.assertEqual(records[0]["calibration_epochs"][0]["n_main_trials"],4)
 
-    def test_different_copy_or_partial_main_stops_discovery(self):
+    def test_different_copy_stops_but_partial_main_is_qc_only(self):
         with TemporaryDirectory() as d:
             root=Path(d);folder=root/"data/human/t009";folder.mkdir(parents=True)
             source=session();changed=deepcopy(source);changed["Trials"][0]["gaze"][0,0]=55
@@ -191,8 +333,11 @@ class PipelineTests(unittest.TestCase):
             (folder/"t9_15.32.task(1).mat").unlink()
             source["Trials"][0]["trialCompleted"]=0
             savemat(folder/"t9_15.32.task.mat",dict(ex=source))
-            with self.assertRaisesRegex(ValueError,"Partial/unscored"):
-                pipeline.discover_sessions("t009",root)
+            records,_=pipeline.discover_sessions("t009",root)
+            self.assertEqual(records[0]["n_main_attempts"],4)
+            self.assertEqual(records[0]["n_main_trials"],3)
+            self.assertEqual(records[0]["n_aborted_or_unscored_main"],1)
+            self.assertFalse(records[0]["main_trial_inventory"][0]["eligible_for_sm3"])
 
     def test_cache_hash_required_and_tamper_rejected(self):
         with TemporaryDirectory() as d:
@@ -241,7 +386,7 @@ class PipelineTests(unittest.TestCase):
             output=root/"new-output";cache=root/"new-cache"
             plan=pipeline.generate_report("t017",project_root=root,output_dir=output,cache_dir=cache,dry_run=True)
             self.assertEqual(sum(s["n_main_trials"] for s in plan["sessions"]),5)
-            self.assertEqual(plan["scientific_settings"]["n_folds"],3)
+            self.assertEqual(plan["scientific_settings"]["n_folds"],5)
             self.assertEqual(next(s for s in plan["steps"] if s["stage"]=="fit")["expected_trials"],5)
             self.assertFalse(output.exists());self.assertFalse(cache.exists())
 

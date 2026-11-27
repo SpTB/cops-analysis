@@ -79,7 +79,26 @@ def trial_bootstrap(values, repetitions=REPETITIONS, seed=SEED, group_index=0):
     return result
 
 
-def validate_behavior(directory):
+def _resolve_behavior_source(record, directory, bundle):
+    """Bind relocated artifacts to verified bytes, preserving recorded paths."""
+    historical = Path(record['path'])
+    root = Path(__file__).resolve().parents[1]
+    candidates = [directory / historical.name]
+    if bundle:
+        sm3 = bundle.get('sm3', {})
+        candidates += [Path(sm3[key]) for key in ('source_file','input_file') if sm3.get(key)]
+        if sm3.get('fit_dir'):
+            candidates += [Path(sm3['fit_dir']) / name for name in ('heldout_predictions.mat','fit_config.json')]
+        candidates += [Path(s['raw_file']) for s in bundle.get('recordings', bundle.get('sessions', []))]
+        candidates += [root / folder / historical.name for folder in ('human','helpers','')]
+    candidates.append(historical)
+    for candidate in dict.fromkeys(candidates):
+        if candidate.is_file() and sha256(candidate) == record['sha256']:
+            return candidate.resolve()
+    raise ValueError(f"Behavior provenance hash differs or source is missing: {historical}")
+
+
+def validate_behavior(directory, bundle=None):
     directory = Path(directory).resolve()
     metadata = json.loads((directory / "behavior_metadata.json").read_text(encoding="utf-8-sig"))
     if metadata.get("schema") != "cops-human-native-behavior-v1" or not metadata.get("heldOut") or metadata.get("estimate") != "filtered":
@@ -90,9 +109,7 @@ def validate_behavior(directory):
     records += [dict(path=metadata[k], sha256=metadata[h]) for k, h in
                 [("predictionFile", "predictionSha256"), ("inputFile", "inputSha256"),
                  ("fitConfigFile", "fitConfigSha256")]]
-    for record in records:
-        if sha256(record["path"]) != record["sha256"]:
-            raise ValueError(f"Behavior provenance hash differs: {record['path']}")
+    metadata['_resolved_provenance'] = [str(_resolve_behavior_source(record, directory, bundle)) for record in records]
     trials = pd.read_csv(directory / "behavior_trial_metrics.csv", float_precision="round_trip")
     events = pd.read_csv(directory / "behavior_saccades.csv", float_precision="round_trip")
     steps = pd.read_csv(directory / "behavior_step_metrics.csv", float_precision="round_trip")
@@ -243,7 +260,7 @@ def build_behavior_panels(bundle, output_dir):
     output = Path(output_dir).resolve()
     figures = output / "figures"
     figures.mkdir(parents=True, exist_ok=True)
-    metadata, trials, events = validate_behavior(bundle["behavior"]["directory"])
+    metadata, trials, events = validate_behavior(bundle["behavior"]["directory"], bundle)
     peak_limit = float(bundle["behavior"].get("saccade_peak_qc_limit_deg_per_sec", 1000))
     trials, event_qc = add_saccade_sensitivity(trials, events, peak_limit)
     trials[["trialIndex", "sessionIndex", "originalTrialIndex", "background", "visibility", "coherence",
@@ -301,4 +318,5 @@ def build_behavior_panels(bundle, output_dir):
                             sha256=sha256(Path(bundle["behavior"]["directory"])/"behavior_metadata.json"))))
     (output / "behavior_summary.json").write_text(json.dumps(metrics, indent=2, allow_nan=False)+"\n", encoding="utf-8")
     return dict(selection_page=selection, bias_page=bias, metrics=metrics,
+                source_files=metadata['_resolved_provenance']+[str(Path(bundle['behavior']['directory'])/'behavior_metadata.json')],
                 methods_notes=["Behavior uses finite native GO gaze and held-out filtered strict-MAP states. Target-entry saccades use the existing native detector, not state switches. Choice fractions condition on explicit eligible samples/events; bias uses current target positions without latency correction. Trial means and whole-trial intervals are descriptive and state-conditioned. Full criteria, exclusions, source hashes and zero-denominator conditions are retained in the behavior artifacts."])

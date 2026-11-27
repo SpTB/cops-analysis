@@ -7,13 +7,28 @@ Standard participant report and notebook
 Open human/generate_report.ipynb from the cops-analysis repository, or use:
 
   from human.report_pipeline import generate_report
-  report_path = generate_report('t001')
+  report_path = generate_report('t004')
 
 Recordings from the same participant on the same calendar date form one
 session. Different days get separate fits/reports; the return value is a PDF
 Path for one day or {ISO_date: Path} for multiple days. Select one explicitly
 with session_date='YYYY-MM-DD'. Recording/trial boundaries, calibration epochs
 and per-trial reward locations remain distinct within a daily session.
+
+Both flat data/human/<participant> folders and dated hierarchies such as
+<participant>/<date>/experimental/*.mat are accepted. Experimental task files
+are authoritative for dated hierarchies; calibration companions are resolved
+recursively outside that folder. Practice, EDF companions and logs are excluded.
+All same-day recordings contribute eligible trials to one pooled analysis.
+Aborted attempts, one-target trials and recordings with no eligible two-target
+trials are counted explicitly in the inventory; they are excluded from SM3.
+
+New reports use five-fold whole-trial CV plus a separate final all-trial fit.
+The main parameter page shows the final all-trial estimates; CV fold variation
+is a stability diagnostic, not parameter uncertainty. Time allocation uses
+actual display durations and held-out filtered probabilities; switching uses
+joint transition posteriors with explicit observed-adjacent support. Fitted
+switch probabilities and inferred realized switching rates are distinct.
 
 Defaults discover the project containing data/human and output/human. Set
 COPS_PROJECT_ROOT or pass project_root=Path(...) if discovery is ambiguous.
@@ -32,7 +47,7 @@ Set COPS_ANALYSIS_ROOT if a copied notebook cannot locate the source checkout.
 Complete rendered versions are reused by hash without rebuilding. Tampered or
 partial existing versions are preserved and rejected instead of overwritten.
 
-  plan = generate_report('t001', dry_run=True)
+  plan = generate_report('t004', dry_run=True)
 
 The nonmutating plan lists raw files, duplicate resolution, same-day grouping,
 trial counts and scientific stages to reuse/compute. Only compatible caches
@@ -43,7 +58,7 @@ MATLAB exporters and authentic CPU/Numba SM3 workflow; a fresh fit can take time
 No acquisition/legacy files or raw MAT/EDF recordings are changed.
 
 The report order is coverage, clock quality, two SM3 fit/parameter pages,
-SM3-based CCG, illustrative native gaze, reward-nearer selection, tracking-state
+held-out tracking/non-tracking time and switching summaries, SM3-based CCG, illustrative native gaze, reward-nearer selection, tracking-state
 gaze bias, validation details for each calibration epoch, and methods. Motion
 coherence and target visibility are labeled separately; these pilot recordings
 vary target visibility while saved motion coherence is 1.
@@ -67,11 +82,11 @@ python_executable, pdf_python or matlab_executable when needed. MATLAB R2023a+
 and Signal Processing Toolbox are needed only for missing export stages; the
 existing analysis environment supplies the fitting dependencies.
 
-Frozen sidecars retain historical absolute input paths as provenance. Complete
-cached reports/CCGs can be reused by hash after relocation. Rebuilding a missing
-CCG from a relocated old sidecar still requires its recorded input path to
-resolve; the pipeline stops clearly instead of rewriting the sidecar or
-silently fitting again. New pipeline outputs use stable project cache paths.
+Frozen sidecars retain historical absolute input paths as provenance. The
+pipeline passes the current verified input path explicitly when rebuilding
+CCGs or behavioral exports, requiring the original input SHA-256 to match.
+Relocated scientific caches resolve files and analysis code by recorded hashes
+without rewriting sidecars or depending on temporary preparation folders.
 
 Legacy standalone entry points
 -----------------------------
@@ -171,14 +186,15 @@ uses the saved display geometry. Hashes bind the input to its raw source.
 
 2. From the analysis Python environment (lqg-main/.venv on this machine):
 
-  python human/fit_human_sm3.py --input MODEL_INPUT_DIRECTORY/session_model_inputs.mat --raw-source FULL_SESSION_MAT_PATH --output FIT_DIRECTORY --expected-trials MAIN_TRIAL_COUNT --expected-conditions CONDITION_COUNT --n-folds 3 --cycles 128 --maxiter 160 --starts 3
+  python human/fit_human_sm3.py --input MODEL_INPUT_DIRECTORY/session_model_inputs.mat --raw-source FULL_SESSION_MAT_PATH --output FIT_DIRECTORY --expected-trials MAIN_TRIAL_COUNT --expected-conditions CONDITION_COUNT --n-folds 5 --cycles 128 --maxiter 160 --starts 3 --all-trial-fit
 
 Whole-trial folds are balanced within each background/visibility cell.
-The default is three folds; every cell needs at least that many trials.
-Use --n-folds 2 when the smallest cell has two trials, preserving all conditions
-and genuine held-out predictions. A two-trial cell then has only one training
-trial per fold and weak condition-specific parameter support. Do not duplicate
-trials, drop a condition or pool separate sessions silently to create folds.
+The default is five whole-trial folds. Conditions with fewer than five trials
+can have empty held-out cells in some folds; every training fold must still
+contain support for every condition. Empty test cells contribute no score.
+Sparse condition-specific estimates remain weakly supported. Do not duplicate
+trials or drop conditions to create folds. Use a separate --all-trial-fit for
+final parameter estimates; validation and CCG states remain held out.
 All sensory, motor, latency, switching and hazard parameters are learned from
 the training trials. Optimizer starts are selected separately for each fold
 using training likelihood only. The two-state container is initialization;
@@ -240,7 +256,7 @@ actual raw recording paths/hashes. Do not treat it as an acquisition recording.
 
 Prepare folds balanced by condition and source session where possible:
 
-  python human/prepare_human_pooled_folds.py --input MODEL_INPUT_DIRECTORY/session_model_inputs.mat --mapping POOLED_SOURCE_DIRECTORY/pooled_trial_mapping.csv --output MODEL_INPUT_DIRECTORY/pooled_folds.csv --n-folds 3 --seed 20261124
+  python human/prepare_human_pooled_folds.py --input MODEL_INPUT_DIRECTORY/session_model_inputs.mat --mapping POOLED_SOURCE_DIRECTORY/pooled_trial_mapping.csv --output MODEL_INPUT_DIRECTORY/pooled_folds.csv --n-folds 5 --seed 20261124
 
 Pass --folds MODEL_INPUT_DIRECTORY/pooled_folds.csv and the measured combined
 trial/condition counts to fit_human_sm3.py. Use the same fitting settings and
@@ -248,7 +264,7 @@ convergence review above, then export_human_sm3_ccg with the derived pooled MAT
 as its first argument. build_human_sm3_plots.py accepts --session-label to put
 the participant and pooled session identity on each figure.
 
-This fits shared parameters across the included recordings. Three-fold CV
+This fits shared parameters across the included recordings. Five-fold CV
 holds out whole trials within those sessions; it does not test generalization
 to a new session. Reward locations/calibration/timing can differ per trial and
 must stay visible in provenance. The pooled CCG gives equal weight to trials,

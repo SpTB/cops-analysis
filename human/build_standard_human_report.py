@@ -70,6 +70,9 @@ def compose_content(base, data, behavior, ccg_figure):
     fit_pages = deepcopy(data['fit_pages'])
     if not 1 <= len(fit_pages) <= 2:
         raise ValueError('SM3 summary must occupy one or two explicit pages')
+    state_pages = deepcopy(data.get('state_pages', []))
+    if not state_pages:
+        raise ValueError('Held-out SM3 time allocation and switching pages are required')
     calibration = deepcopy(data.get('calibration_pages', []))
     if not calibration:
         raise ValueError('Calibration coverage/validation page is required')
@@ -94,7 +97,7 @@ def compose_content(base, data, behavior, ccg_figure):
         'The report manifest records final artifact hashes. Generation provenance records code and scientific inputs; tables retain original and analysis trial identities. Detailed selection exclusions and detector settings accompany their respective pages and exported tables.']
     if behavior.get('methods_notes'):
         methods['paragraphs'].append(' '.join(behavior['methods_notes']))
-    result['pages'] = [clocks, *fit_pages, ccg, native,
+    result['pages'] = [clocks, *fit_pages, *state_pages, ccg, native,
                        deepcopy(behavior['selection_page']), deepcopy(behavior['bias_page']),
                        *calibration, methods]
     return result
@@ -162,7 +165,8 @@ def build_report(bundle, output, pdf_python=None, render=True):
         subprocess.run([interpreter, str(renderer), str(content_path), '--output', str(pdf_path)], check=True)
     source_files = [Path(__file__), renderer, Path(__file__).with_name('standard_report_data.py'),
                     Path(__file__).with_name('standard_report_behavior.py'),
-                    Path(__file__).with_name('build_human_sm3_plots.py')]
+                    Path(__file__).with_name('build_human_sm3_plots.py'),
+                    Path(__file__).with_name('standard_report_states.py')]
     generation = dict(schema='cops-standard-human-report-generation-v1', participant=participant,
         analysis_date=bundle.get('analysis_date'), python=sys.version,
         sources=[dict(path=str(p.resolve()), sha256=sha256(p)) for p in source_files],

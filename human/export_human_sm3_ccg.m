@@ -1,11 +1,14 @@
-function report = export_human_sm3_ccg(rawFile, predictionFile, outputDir)
+function report = export_human_sm3_ccg(rawFile, predictionFile, outputDir, inputFile)
 %EXPORT_HUMAN_SM3_CCG Attach verified held-out SM3 states and export real CCGs.
 % Raw ex and frozen model inputs are never changed or saved. Filtered MAP
 % states are primary; smoothed MAP states are a future-conditioned sensitivity.
+% Optional inputFile relocates an identical frozen export without modifying
+% the sidecar's historical path. Its recorded SHA-256 must still match.
 arguments
     rawFile {mustBeTextScalar}
     predictionFile {mustBeTextScalar}
     outputDir {mustBeTextScalar}
+    inputFile {mustBeTextScalar} = ""
 end
 rawFile = char(java.io.File(char(rawFile)).getCanonicalPath());
 predictionFile = char(java.io.File(char(predictionFile)).getCanonicalPath());
@@ -18,10 +21,16 @@ assert(~isfile(fullfile(outputDir, 'ccg_curves.csv')), ...
     'export_human_sm3_ccg:FrozenOutput', 'CCG output already exists; use a new output directory.');
 root = fileparts(fileparts(mfilename('fullpath')));
 oldPath = path; cleanup = onCleanup(@() path(oldPath)); %#ok<NASGU>
-addpath(root, fullfile(root, 'helpers'), '-begin');
+addpath(root, fullfile(root, 'helpers'), fullfile(root, 'human'), '-begin');
 loaded = load(rawFile, 'ex'); ex = loaded.ex; clear loaded
 loaded = load(predictionFile, 'hmm'); hmm = loaded.hmm; clear loaded
-[validationReport, modelInput] = localValidateSidecar(ex, rawFile, hmm);
+if strlength(string(inputFile)) == 0
+    assert(isfield(hmm, 'meta') && isfield(hmm.meta, 'inputExportPath'), ...
+        'Missing frozen model input path in sidecar provenance.');
+    inputFile = char(hmm.meta.inputExportPath);
+end
+inputFile = char(java.io.File(char(inputFile)).getCanonicalPath());
+[validationReport, modelInput] = localValidateSidecar(ex, rawFile, hmm, inputFile);
 ids = double(modelInput.trialMeta.trialIdx(:)');
 [analysisEx, mergeReport] = mergeCoPsHmmStruct(ex, hmm);
 assert(mergeReport.nRowsIgnored == 0 && mergeReport.nTrialsMatched == numel(ids), ...
@@ -89,6 +98,7 @@ for v = 1:2
         lag = double(G.lagSec(:));
         if isempty(lag), lag = double(out.lagSec(:)); end
         nLag = numel(lag); nRows = numel(contributing);
+        G = align_human_ccg_axes(G, nRows, lag);
         assert(size(G.ccg2D, 1) == nRows, 'CCG row identities differ from actual episodes.');
         if nRows > 0
             assert(size(G.ccg2D, 2) == nLag && isequal(double(G.trials(:)'), contributing), ...
@@ -106,7 +116,7 @@ for v = 1:2
             'lagSec','ccg2D','ccgX','ccgY','nTrialsRequested','nTrialsContributing', ...
             'nTrialsAtLag','support2D','nChunks2D'}); %#ok<AGROW>
         trialTables{end+1, 1} = table(repmat(variants(v), nRows*nLag, 1), ...
-            repmat(g, nRows*nLag, 1), repelem(contributing(:), nLag), repmat(lag, nRows, 1), ...
+            repmat(g, nRows*nLag, 1), reshape(repelem(contributing(:), nLag), [], 1), repmat(lag, nRows, 1), ...
             reshape(G.ccg2D.', [], 1), reshape(G.ccgX.', [], 1), reshape(G.ccgY.', [], 1), ...
             'VariableNames', {'variant','groupIndex','trialIndex','lagSec','ccg2D','ccgX','ccgY'}); %#ok<AGROW>
         groupCoverageRows{end+1, 1} = table(variants(v), g, numel(trialGroups{g}), nRows, ...
@@ -188,21 +198,20 @@ report = struct('schema', 'cops-human-sm3-state-ccg-v1', ...
     'frame steps; lag grid is step based. State-conditioned, filtered CCG peaks are ', ...
     'descriptive and do not independently estimate physiological latency.'], ...
     'modelMeta', hmm.meta);
-report.sources = localSources(root, rawFile, predictionFile, char(hmm.meta.inputExportPath));
+report.sources = localSources(root, rawFile, predictionFile, inputFile);
 localJson(fullfile(outputDir, 'sm3_ccg_summary.json'), report);
 save(fullfile(outputDir, 'compact_sm3_ccg.mat'), 'report', 'groups', 'compact', ...
     'occupancy', 'stateRuns', 'coverage', '-v7');
 fprintf('State CCG export complete for %d original main trials.\n', numel(ids));
 end
 
-function [report, input] = localValidateSidecar(ex, rawFile, hmm)
+function [report, input] = localValidateSidecar(ex, rawFile, hmm, inputFile)
 required = {'trialIdx','step','tRelSec','fold','scoreMask','predictive','filtered','smoothed','meta'};
 for i = 1:numel(required), assert(isfield(hmm, required{i}), 'Missing sidecar field %s.', required{i}); end
 metaFields = {'rawSourceSha256','inputExportPath','inputExportSha256','heldOut'};
 for i = 1:numel(metaFields), assert(isfield(hmm.meta, metaFields{i}), 'Missing provenance %s.', metaFields{i}); end
 assert(isscalar(hmm.meta.heldOut) && logical(hmm.meta.heldOut), 'Held-out predictions are required.');
 assert(strcmpi(localHash(rawFile), char(hmm.meta.rawSourceSha256)), 'Raw session hash differs from the fit source.');
-inputFile = char(hmm.meta.inputExportPath);
 assert(isfile(inputFile) && strcmpi(localHash(inputFile), char(hmm.meta.inputExportSha256)), ...
     'Frozen model input is absent or its hash changed.');
 input = load(inputFile);
@@ -210,8 +219,7 @@ assert(isfield(input, 'humanSource') && ...
     strcmpi(char(input.humanSource.rawSourceSha256), char(hmm.meta.rawSourceSha256)), ...
     'Model input provenance does not match the raw session.');
 ids = double(input.trialMeta.trialIdx(:));
-expectedIds = find(arrayfun(@(T) strcmp(T.runPhase, 'main') && ...
-    logical(T.trialCompleted) && logical(T.trialScored), ex.Trials));
+expectedIds = select_human_sm3_trials(ex);
 assert(isequal(ids(:)', expectedIds(:)'), 'Fit source omitted or renumbered original main trials.');
 trial = double(hmm.trialIdx(:)); step = double(hmm.step(:));
 n = numel(trial); assert(numel(step) == n && all(isfinite(trial)) && all(isfinite(step)), 'Invalid keys.');
@@ -244,9 +252,7 @@ conditions = unique([background, visibility], 'rows');
 for c = 1:size(conditions, 1)
     conditionIds = ids(background == conditions(c, 1) & visibility == conditions(c, 2));
     conditionFolds = arrayfun(@(id) fold(find(trial == id, 1, 'first')), conditionIds);
-    assert(all(arrayfun(@(f) nnz(conditionFolds == f) > 0 && ...
-        nnz(conditionFolds ~= f) > 0, 1:nFolds)), ...
-        'Every condition needs held-out and training whole trials in every fold.');
+    validate_human_cv_cells(conditionFolds, nFolds);
 end
 assert(numel(hmm.tRelSec) == n, 'Missing original step times.');
 inputTime = double(input.tRelSec(:)); predictedTime = double(hmm.tRelSec(:));
@@ -347,6 +353,9 @@ end
 
 function sources = localSources(root, raw, predictions, input)
 files = {raw,predictions,input,fullfile(root,'human','export_human_sm3_ccg.m'), ...
+    fullfile(root,'human','align_human_ccg_axes.m'), ...
+    fullfile(root,'human','select_human_sm3_trials.m'), ...
+    fullfile(root,'human','validate_human_cv_cells.m'), ...
     fullfile(root,'ccg.m'),fullfile(root,'plotCCG2.m'),fullfile(root,'mergeCoPsHmmStruct.m'), ...
     fullfile(root,'assignHmmTrackingStateCoPs.m'),fullfile(root,'helpers','reconstructEyePx.m'), ...
     fullfile(root,'helpers','computeStepIndices.m'),fullfile(root,'helpers','preprocessGazeForCcgCoPs.m')};

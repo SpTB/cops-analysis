@@ -128,6 +128,19 @@ def test_provenance_detects_changed_event_file(tmp_path):
         validate_behavior(data)
 
 
+def test_relocated_export_verifies_local_bytes_without_historical_folder(tmp_path):
+    original = write_export(tmp_path/'original')
+    moved = tmp_path/'relocated'
+    original.rename(moved)
+    metadata, trials, events = validate_behavior(moved, dict(behavior=dict(directory=str(moved))))
+    assert len(trials) == 2 and len(events) == 2
+    assert all(Path(path).parent == moved for path in metadata['_resolved_provenance'])
+    with (moved/'behavior_saccades.csv').open('a') as stream:
+        stream.write('1,target_entry,1\n')
+    with pytest.raises(ValueError, match='hash differs'):
+        validate_behavior(moved, dict(behavior=dict(directory=str(moved))))
+
+
 def test_inconsistent_denominators_rejected_even_with_updated_output_hash(tmp_path):
     data = write_export(tmp_path/'data')
     filename = data/'behavior_trial_metrics.csv'

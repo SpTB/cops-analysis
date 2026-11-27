@@ -1,8 +1,9 @@
 """Fit the existing distance-gated SM3 to one explicit human MATLAB export.
 
 Whole-trial CV and source hashes are immutable within an output directory.
-The two-state container is initialization only; every exported posterior comes
+The two-state container is initialization only; every held-out sidecar comes
 from an optimized three-state model that excluded its whole trial from fitting.
+Optional all-trial parameter estimation is separate and never replaces CV states.
 """
 from __future__ import annotations
 
@@ -91,7 +92,7 @@ def dump_model(path, model):
     pending.replace(path)
 
 
-def assign_folds(data, n_folds=3, seed=SEED, existing=None):
+def assign_folds(data, n_folds=5, seed=SEED, existing=None):
     """Assign complete trials within each (background, visibility) cell."""
     if isinstance(n_folds, bool) or int(n_folds) != n_folds or n_folds < 2:
         raise ValueError("n_folds must be an integer of at least two")
@@ -101,6 +102,8 @@ def assign_folds(data, n_folds=3, seed=SEED, existing=None):
         raise ValueError("Original trial identifiers must be unique")
     bg, vis = np.asarray(data["background"]), np.asarray(data["visibility"])
     assigned = np.zeros(len(ids), dtype=int)
+    if len(ids) < n_folds:
+        raise ValueError("At least one held-out trial is required in every requested fold")
     if existing is not None:
         table = pd.read_csv(existing, float_precision="round_trip")
         if table.trial_no.duplicated().any() or set(table.trial_no) != set(ids):
@@ -115,17 +118,24 @@ def assign_folds(data, n_folds=3, seed=SEED, existing=None):
                 raise ValueError("Supplied folds have mismatched scientific conditions")
     else:
         rng = np.random.default_rng(seed)
+        totals = np.zeros(n_folds, dtype=int)
         for pair in sorted(set(zip(bg, vis)), key=lambda pair: (pair[0], -pair[1])):
             rows = np.flatnonzero((bg == pair[0]) & (vis == pair[1]))
-            for fold, held_out in enumerate(np.array_split(rng.permutation(rows), n_folds), 1):
+            counts = np.full(n_folds, len(rows) // n_folds, dtype=int)
+            order = np.lexsort((rng.random(n_folds), totals))
+            counts[order[:len(rows) % n_folds]] += 1
+            for fold, held_out in enumerate(np.split(rng.permutation(rows), np.cumsum(counts)[:-1]), 1):
                 assigned[held_out] = fold
+            totals += counts
     if np.any(assigned < 1) or np.any(assigned > n_folds):
         raise ValueError("Every trial needs one fold identifier in 1..n_folds")
     for pair in set(zip(bg, vis)):
         rows = (bg == pair[0]) & (vis == pair[1])
         counts = np.bincount(assigned[rows], minlength=n_folds + 1)[1:]
-        if np.any(counts == 0) or counts.max() - counts.min() > 1:
-            raise ValueError(f"Folds must be condition-stratified with held-out support: {pair}")
+        if counts.max() - counts.min() > 1 or np.any(len(np.flatnonzero(rows)) - counts < 1):
+            raise ValueError(f"Folds must be condition-stratified with nonempty training support: {pair}")
+    if np.any(np.bincount(assigned, minlength=n_folds + 1)[1:] == 0):
+        raise ValueError("Every requested fold must contain held-out trials overall")
     return pd.DataFrame(dict(trial_no=ids, backgroundNoiseLvl=bg,
         targetVisibility=vis, fold=assigned, source_row=data["source_rows"]))
 
@@ -157,6 +167,8 @@ def strict_map(probabilities):
 
 
 def prediction_sidecar(model, data, meta):
+    if model.get("fit_design", {}).get("held_out") is False:
+        raise ValueError("An all-trial fit cannot be exported as held-out predictions")
     score = np.asarray(model["cv_observation_mask"], dtype=bool)
     if score.shape != data["mask"].shape or np.any(score & ~data["mask"]):
         raise ValueError("Model observation support exceeds exported valid gaze support")
@@ -272,6 +284,26 @@ def training_objective(model, result):
     return float(np.average([fit["train_nll_per_obs"] for fit in result["condition_fits"]], weights=weights))
 
 
+def refresh_cv_metrics(model):
+    """Empty held-out condition cells contribute zero observations, not inf*0."""
+    fits = [fit for result in model["fold_results"] for fit in result["condition_fits"]]
+    for fit in fits:
+        if not fit["test_n_obs"]:
+            fit["test_nll_per_obs"] = np.nan
+            fit["test_mean_p_nontracking"] = np.nan
+    observed = [fit for fit in fits if fit["test_n_obs"] > 0]
+    n_obs = sum(fit["test_n_obs"] for fit in observed)
+    if not n_obs or any(not np.isfinite(fit["test_nll_per_obs"]) for fit in observed):
+        raise ValueError("CV requires finite held-out observed likelihood")
+    score = np.asarray(model["cv_observation_mask"], bool)
+    if int(score.sum()) != n_obs:
+        raise ValueError("CV observation counts differ from the held-out mask")
+    model["cv_metrics"] = dict(n_observations=n_obs,
+        nll_per_observation=sum(fit["test_nll_per_obs"] * fit["test_n_obs"] for fit in observed) / n_obs,
+        mean_p_nontracking=float(np.mean(model["cv_smoothed"][:, :, 2][score])))
+    return model
+
+
 def select_starts(models):
     """Choose optimizer starts separately per fold, using training NLL only."""
     from copy import deepcopy
@@ -288,12 +320,7 @@ def select_starts(models):
         rows = np.asarray(selected["fold_for_row"]) == index + 1
         for key in ("cv_predictive", "cv_filtered", "cv_smoothed", "cv_prediction", "cv_mu", "cv_observation_mask"):
             selected[key][rows] = models[best][key][rows]
-    fits = [fit for result in selected["fold_results"] for fit in result["condition_fits"]]
-    n_obs = sum(fit["test_n_obs"] for fit in fits)
-    selected["cv_metrics"] = dict(
-        n_observations=n_obs,
-        nll_per_observation=sum(fit["test_nll_per_obs"] * fit["test_n_obs"] for fit in fits) / n_obs,
-        mean_p_nontracking=float(np.mean(selected["cv_smoothed"][:, :, 2][selected["cv_observation_mask"]])))
+    refresh_cv_metrics(selected)
     selected["optimizer_start_selection"] = selections
     return selected
 
@@ -313,6 +340,79 @@ def fit_diagnostics(model):
                 reached_cycle_budget=len(cycles) >= model["config"]["block_cycles"])
             rows.append(record)
     return pd.DataFrame(rows), history
+
+
+CV_OUTPUTS = ("sm3_model.joblib", "parameters_by_fold_condition.csv", "optimization_history.json",
+              "fit_diagnostics.json", "heldout_predictions.mat", "heldout_predictions.csv")
+
+
+def cv_complete(output):
+    return all((Path(output) / name).is_file() for name in CV_OUTPUTS)
+
+
+def run_all_trial_fit(tid, initialized, args, cv_config, make_initialization):
+    """Append a separate final estimate; never rewrite a completed CV artifact."""
+    import joblib
+    try:
+        from .sm3_full_fit import (fit_all_trial_start, select_all_trial_start,
+                                   convergence_summary, parameter_table)
+    except ImportError:
+        from sm3_full_fit import (fit_all_trial_start, select_all_trial_start,
+                                  convergence_summary, parameter_table)
+    output = args.output.resolve() / "all_trials"
+    output.mkdir(parents=True, exist_ok=True)
+    helper = Path(__file__).with_name("sm3_full_fit.py")
+    root = Path(__file__).resolve().parents[1]
+    sources = dict(cv_config["source_hashes"], **{str(helper.relative_to(root)): sha256(helper)})
+    config = dict(cv_config, schema="human-direct-sm3-all-trials-v1", fit_role="all_trials", held_out=False,
+        parent_cv_fit_config_sha256=sha256(args.output / "fit_config.json"), source_hashes=sources,
+        training_scope="All original exported trials in every condition; one joint parameter estimate",
+        evaluation_scope="In-sample training data only; no held-out states exported")
+    config.pop("n_folds", None); config.pop("folds_sha256", None)
+    config.pop("sparse_heldout_condition_cells", None); config.pop("heldout_cell_policy", None)
+    immutable(output / "fit_config.json", json_bytes(config))
+    completed = output / "completion_manifest.json"
+    if completed.is_file():
+        manifest = json.loads(completed.read_text())
+        for name, digest in manifest["files"].items():
+            if sha256(output / name) != digest:
+                raise ValueError("Completed all-trial artifact differs; preserve it and choose a new output directory")
+        print("Reusing immutable completed all-trial estimate", flush=True)
+        return
+    models = []
+    for index in range(args.starts):
+        path = output / f"start_{index + 1:02d}.joblib"
+        if path.is_file():
+            model = joblib.load(path)
+        else:
+            base = initialized if index == 0 else make_initialization(index)
+            print(f"Optimizing authentic SM3 all-trial start {index + 1}/{args.starts}", flush=True)
+            model = fit_all_trial_start(tid, base, SM3_DEFAULTS, maxiter=args.maxiter,
+                cycles=args.cycles, block_tol=1e-6)
+            dump_model(path, model)
+        if model.get("schema") != "targetidsens3-distance-gated-all-trials-v1" or not np.array_equal(model["trial_idx"], initialized["trial_idx"]):
+            raise ValueError("All-trial checkpoint has a different role or original trial set")
+        models.append(model)
+    selected = select_all_trial_start(models)
+    parameters = parameter_table(selected)
+    starts = [dict(start=i + 1, training_objective=model["training_objective"],
+                   convergence=convergence_summary(model["fit_result"], model["config"]))
+              for i, model in enumerate(models)]
+    convergence = convergence_summary(selected["fit_result"], selected["config"])
+    dump_model(output / "sm3_model.joblib", selected)
+    parameters.to_csv(output / "parameters_by_condition.csv", index=False, float_format="%.17g")
+    atomic_json(output / "optimization_history.json", selected["fit_result"]["block_history"])
+    selection = selected["optimizer_start_selection"]
+    atomic_json(output / "fit_diagnostics.json", dict(schema="human-sm3-all-trials-diagnostics-v1", heldOut=False,
+        nTrials=len(selected["trial_idx"]), training_objective=selected["training_objective"],
+        in_sample_metrics=selected["in_sample_metrics"], selected_start=selection["selected_start"],
+        training_objectives=selection["training_objectives"], optimizer_start_selection=selection,
+        convergence=convergence, starts=starts, parameters=parameters.to_dict("records"),
+        all_starts_converged=all(row["convergence"]["converged"] for row in starts),
+        all_inner_optimizers_successful=all(row["convergence"]["optimizer_success"] for row in starts)))
+    names = ["fit_config.json", "sm3_model.joblib", "parameters_by_condition.csv", "optimization_history.json", "fit_diagnostics.json"]
+    names += [f"start_{i + 1:02d}.joblib" for i in range(args.starts)]
+    atomic_json(completed, dict(schema="human-sm3-all-trials-completion-v1", files={name: sha256(output / name) for name in names}))
 
 
 def profile_nll(tid, initialized, repeats):
@@ -366,14 +466,19 @@ def run(args):
     if len(set(zip(data["background"], data["visibility"]))) != args.expected_conditions:
         raise ValueError("Unexpected number of scientific conditions")
     folds = assign_folds(data, args.n_folds, args.seed, args.folds)
+    counts = pd.Series(list(zip(data["background"], data["visibility"]))).value_counts()
+    sparse = bool((counts < args.n_folds).any())
     fold_content = folds.to_csv(index=False, float_format="%.17g", lineterminator="\n").encode()
     immutable(output / "folds.csv", fold_content)
     sources = {str(path.relative_to(root)): sha256(path) for path in
-        (Path(__file__), notebooks / "tid.py", notebooks / "sm.py", notebooks / "cops_eye.py")}
+        (Path(__file__), notebooks / "tid.py", notebooks / "sm.py", notebooks / "cops_eye.py",
+         Path(__file__).with_name("sm3_full_fit.py"))}
     config = dict(schema="human-direct-sm3-cv-v1", input_export_sha256=sha256(args.input),
         raw_source_sha256=sha256(args.raw_source), source_hashes=sources,
         seed=args.seed, n_folds=args.n_folds, folds_sha256=hashlib.sha256(fold_content).hexdigest(),
         n_trials=len(data["trial_idx"]), background_noise_gt=None,
+        sparse_heldout_condition_cells=sparse,
+        heldout_cell_policy="Zero test trials in a condition/fold are allowed; every training condition and overall test fold remains nonempty",
         base_defaults=BASE_DEFAULTS, sm3_defaults=SM3_DEFAULTS,
         starts=[start_parameters(index, args.seed) for index in range(args.starts)],
         maxiter=args.maxiter, block_cycles=args.cycles, block_tol=1e-6,
@@ -384,10 +489,22 @@ def run(args):
         scientific_note="All-2T joint sensory/motor/latency pilot fit without one-target calibration. Condition speed/process-Q scaling uses only known target motion across the export.")
     immutable(output / "fit_config.json", json_bytes(config))
     with threadpool_limits(limits=1), joblib.parallel_config(backend="loky", inner_max_num_threads=1):
-        initialized = tid.fit_targetidsens(data, n_folds=args.n_folds, seed=args.seed,
-            fold_for_row=folds.fold.to_numpy(), optimize=False, n_jobs=1,
-            **BASE_DEFAULTS, **start_parameters(0, args.seed))
-        dump_model(output / "initialized_base.joblib", initialized)
+        def make_initialization(index):
+            return tid.fit_targetidsens(data, n_folds=args.n_folds, seed=args.seed,
+                fold_for_row=folds.fold.to_numpy(), optimize=False, n_jobs=1,
+                allow_sparse_conditions=sparse, **BASE_DEFAULTS, **start_parameters(index, args.seed))
+        if cv_complete(output) and not args.profile_only:
+            model = joblib.load(output / "sm3_model.joblib")
+            if not np.array_equal(model["trial_idx"], data["trial_idx"]) or not np.array_equal(model["fold_for_row"], folds.fold):
+                raise ValueError("Completed CV model differs from frozen original trial/fold mapping")
+            print("Reusing completed CV artifacts without rewriting them", flush=True)
+            if args.all_trial_fit:
+                initialized = joblib.load(output / "initialized_base.joblib")
+                run_all_trial_fit(tid, initialized, args, config, make_initialization)
+            return
+        initialized = make_initialization(0)
+        if not (output / "initialized_base.joblib").is_file():
+            dump_model(output / "initialized_base.joblib", initialized)
         if args.profile_only:
             value = profile_nll(tid, initialized, args.profile_repeats)
             atomic_json(output / "nll_profile.json", value)
@@ -400,13 +517,12 @@ def run(args):
                 print(f"Reusing trusted completed optimizer start {index + 1}", flush=True)
                 models.append(joblib.load(checkpoint))
                 continue
-            base = initialized if index == 0 else tid.fit_targetidsens(data,
-                n_folds=args.n_folds, seed=args.seed, fold_for_row=folds.fold.to_numpy(),
-                optimize=False, n_jobs=1, **BASE_DEFAULTS, **start_parameters(index, args.seed))
+            base = initialized if index == 0 else make_initialization(index)
             print(f"Optimizing authentic SM3 start {index + 1}/{args.starts}", flush=True)
             model = tid.fit_targetidsens3_distance_gated(base, optimize=True,
                 n_jobs=args.jobs, maxiter=args.maxiter, block_cycles=args.cycles,
                 block_tol=1e-6, **SM3_DEFAULTS)
+            refresh_cv_metrics(model)
             dump_model(checkpoint, model)
             models.append(model)
         model = select_starts(models)
@@ -439,6 +555,8 @@ def run(args):
         pd.DataFrame(frame).to_csv(output / "heldout_predictions.csv", index=False)
         print(json.dumps(plain(dict(output=output, cv_metrics=model["cv_metrics"],
             predicted_steps=int(np.sum(model["cv_observation_mask"])))), indent=2), flush=True)
+        if args.all_trial_fit:
+            run_all_trial_fit(tid, initialized, args, config, make_initialization)
 
 
 def main(argv=None):
@@ -448,11 +566,12 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--folds", type=Path, help="Reuse an exact previous folds.csv for a convergence follow-up")
     parser.add_argument("--seed", type=int, default=SEED)
-    parser.add_argument("--n-folds", type=int, default=3,
-                        help="Whole-trial stratified folds; at least two and no more than the smallest condition cell")
+    parser.add_argument("--n-folds", type=int, default=5,
+                        help="Whole-trial stratified folds; sparse test-condition cells are allowed, training cells must remain nonempty")
+    parser.add_argument("--all-trial-fit", action="store_true", help="Also fit a separate final all-trial parameter estimate; never replaces held-out states")
     parser.add_argument("--cycles", type=int, default=4)
     parser.add_argument("--maxiter", type=int, default=80)
-    parser.add_argument("--starts", type=int, default=1)
+    parser.add_argument("--starts", type=int, default=3)
     parser.add_argument("--jobs", type=int, default=3)
     parser.add_argument("--expected-trials", type=int, default=52)
     parser.add_argument("--expected-conditions", type=int, default=6)
@@ -465,7 +584,12 @@ def main(argv=None):
         parser.error("Iteration, start, worker and repeat counts must be positive")
     args.output.mkdir(parents=True, exist_ok=True)
     resource_name = "profile_resources.json" if args.profile_only else "fit_resources.json"
-    with Resources(args.output / resource_name):
+    resource_path = args.output / resource_name
+    if not args.profile_only and cv_complete(args.output):
+        directory = args.output / "all_trials"
+        directory.mkdir(parents=True, exist_ok=True)
+        resource_path = directory / ("resume_resources_" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%f") + ".json")
+    with Resources(resource_path):
         run(args)
 
 

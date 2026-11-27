@@ -3,6 +3,7 @@ from copy import deepcopy
 from pathlib import Path
 import tempfile
 import unittest
+import json
 
 import numpy as np
 import pandas as pd
@@ -11,10 +12,54 @@ from scipy.io import savemat
 from standard_report_data import (_weighted_finite, _sum_histograms,
                                   _pool_trials, _calibration_vectors, _sha,
                                   _recording_date, _attach_reward_centers,
-                                  _fold_policy_prose)
+                                  _fold_policy_prose, _weighted_nll,
+                                  _selection_accounting, _all_trial_fit_data)
 
 
 class StandardReportDataTests(unittest.TestCase):
+    def test_zero_test_observations_do_not_poison_weighted_nll(self):
+        self.assertEqual(_weighted_nll([2., np.nan, 4.], [10, 0, 10]), 3.)
+        self.assertTrue(np.isnan(_weighted_nll([np.nan], [0])))
+        with self.assertRaises(ValueError):
+            _weighted_nll([np.nan], [1])
+
+    def test_attempt_completion_and_model_eligibility_remain_distinct(self):
+        bundle=dict(selection_summary=dict(main_attempts=53,completed_main_attempts=47,
+            sm3_eligible_trials=43,one_target_main=4,aborted_or_unscored_main=6))
+        self.assertEqual(_selection_accounting(bundle,43)['main_attempts'],53)
+        with self.assertRaises(ValueError):
+            _selection_accounting(bundle,47)
+
+    def test_final_parameter_source_is_separate_all_trial_fit(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);cv=root/'cv';final=root/'all_trials';cv.mkdir();final.mkdir()
+            source=root/'source.mat';source.write_bytes(b'source');inputs=root/'inputs.mat';inputs.write_bytes(b'input')
+            (cv/'fit_config.json').write_text('{}')
+            pd.DataFrame([dict(sensory_sd_zero_speed=999)]).to_csv(cv/'parameters_by_fold_condition.csv',index=False)
+            config=dict(fit_role='all_trials',held_out=False,input_export_sha256=_sha(inputs),
+                raw_source_sha256=_sha(source),parent_cv_fit_config_sha256=_sha(cv/'fit_config.json'),n_trials=43,
+                base_defaults=dict(sensory_sd_bounds=[.001,30],p_switch_bounds=[.0001,.5],sigma_bounds=[.001,15],
+                    beta_velocity_bounds=[0,3],sensorimotor_latency_bounds_ms=[60,200]))
+            (final/'fit_config.json').write_text(json.dumps(config))
+            (final/'optimization_history.json').write_text('[]')
+            diagnostic=dict(heldOut=False,training_objectives=[3.,2.],selected_start=2,training_objective=2.,
+                convergence=dict(converged=True),all_starts_converged=True,all_inner_optimizers_successful=True)
+            (final/'fit_diagnostics.json').write_text(json.dumps(diagnostic))
+            final_row=dict(condition_index=1,backgroundNoiseLvl=1,targetVisibility=.6,sensory_sd_zero_speed=2.,
+                p_switch=.02,acquisition_rate_per_s=1.,loss_rate_per_s=.2,beta_velocity=1.,sigma_motor=.3,
+                sensorimotor_latency_ms=100.,in_sample_nll_per_obs=2.,in_sample_n_obs=10)
+            pd.DataFrame([final_row]).to_csv(final/'parameters_by_condition.csv',index=False)
+            import joblib
+            joblib.dump(dict(fit_design=dict(fit_role='all_trials'),trial_idx=np.arange(1,44),
+                config=dict(difficulty_slope_bounds=[0,3],hazard_rate_bounds=[.001,20]),
+                fit_result=dict(condition_fits=[final_row],theta=[0,0,0,-1,0,0])),final/'sm3_model.joblib')
+            sm3=dict(all_trial_fit_dir=str(final),fit_dir=str(cv),input_file=str(inputs),source_file=str(source))
+            audit,parameters=_all_trial_fit_data(sm3)
+            self.assertEqual(parameters.sensory_sd_zero_speed.tolist(),[2.])
+            self.assertEqual(audit['nTrials'],43);self.assertEqual(audit['selectedStart'],2)
+            config['held_out']=True;(final/'fit_config.json').write_text(json.dumps(config))
+            with self.assertRaises(ValueError):_all_trial_fit_data(sm3)
+
     def test_recording_balanced_policy_keeps_accepted_t001_prose(self):
         bundle = dict(scientific_settings=dict(fold_policy="recording_condition_balanced",
                       fold_policy_note="Balance every recording and condition"))

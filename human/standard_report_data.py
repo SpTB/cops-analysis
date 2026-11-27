@@ -117,6 +117,19 @@ def _weighted_finite(native):
     return float(np.sum(counts * fractions) / counts.sum()), int(counts.sum())
 
 
+def _selection_accounting(bundle, n_model_trials):
+    summary = dict(bundle.get("selection_summary", {}))
+    defaults = dict(main_attempts=n_model_trials, completed_main_attempts=n_model_trials,
+                    sm3_eligible_trials=n_model_trials, one_target_main=0, aborted_or_unscored_main=0)
+    for key, value in defaults.items():
+        summary.setdefault(key, value)
+        summary[key] = int(summary[key])
+    if summary["sm3_eligible_trials"] != n_model_trials or not (
+        summary["main_attempts"] >= summary["completed_main_attempts"] >= n_model_trials >= 0):
+        raise ValueError("Attempt/completion/eligible model-trial counts disagree")
+    return summary
+
+
 def _sum_histograms(qcs):
     out = deepcopy(qcs[0]["timingHistograms"])
     for q in qcs[1:]:
@@ -395,7 +408,18 @@ def _map_state(probability):
 def _training_objective(model, result):
     data = model["sensory_model"]["_data"]
     weights = [int(data["mask"][fit["train_rows"]].sum()) for fit in result["condition_fits"]]
-    return float(np.average([fit["train_nll_per_obs"] for fit in result["condition_fits"]], weights=weights))
+    return _weighted_nll([fit["train_nll_per_obs"] for fit in result["condition_fits"]], weights)
+
+
+def _weighted_nll(values, weights):
+    """A zero-observation condition has no NLL contribution, including NaN."""
+    values, weights = np.asarray(values, float), np.asarray(weights, float)
+    if values.shape != weights.shape or np.any(~np.isfinite(weights)) or np.any(weights < 0):
+        raise ValueError("Invalid NLL observation weights")
+    keep = weights > 0
+    if np.any(~np.isfinite(values[keep])):
+        raise ValueError("A positive-observation condition has a nonfinite NLL")
+    return float(np.average(values[keep], weights=weights[keep])) if keep.any() else np.nan
 
 
 def _fit_data(sm3):
@@ -435,14 +459,14 @@ def _fit_data(sm3):
     for (bg, vis), rows in parameters.groupby(["backgroundNoiseLvl", "targetVisibility"]):
         n = rows.test_n_obs.sum()
         conditions.append(dict(background=float(bg), visibility=float(vis), nObservations=int(n),
-            heldOutNll=float(np.sum(rows.test_nll_per_obs * rows.test_n_obs) / n)))
+            heldOutNll=_weighted_nll(rows.test_nll_per_obs, rows.test_n_obs)))
     selected_folds = []
     for result in model["fold_results"]:
         rows = parameters[parameters.fold == result["fold"]]
         observed = rows.test_n_obs.sum(); fit = result["condition_fits"][0]
         held = folds[folds.fold == result["fold"]]
         selected_folds.append(dict(fold=result["fold"], nTrainTrials=len(folds) - len(held), nTestTrials=len(held),
-            nTestObservations=int(observed), heldOutNll=float(np.sum(rows.test_nll_per_obs * rows.test_n_obs) / observed),
+            nTestObservations=int(observed), heldOutNll=_weighted_nll(rows.test_nll_per_obs, rows.test_n_obs),
             selectedStart=diagnostic["optimizer_start_selection"][result["fold"] - 1]["selected_start"],
             cycles=len(result["block_history"]), latencyMs=fit["sensorimotor_latency_ms"],
             betaVelocity=fit["beta_velocity"], sigmaMotorDeg=fit["sigma_motor"], theta=np.asarray(result["theta"]).tolist()))
@@ -488,8 +512,81 @@ def _fit_data(sm3):
     return audit, parameters, pd.DataFrame(history)
 
 
+def _all_trial_fit_data(sm3):
+    """Final parameter estimates must come from the separate all-trial fit."""
+    import joblib
+    root = Path(sm3["all_trial_fit_dir"])
+    config = _load_json(root / "fit_config.json")
+    diagnostic = _load_json(root / "fit_diagnostics.json")
+    if config.get("fit_role") != "all_trials" or config.get("held_out") is not False or diagnostic.get("heldOut") is not False:
+        raise ValueError("Final parameters require an explicitly in-sample all-trials fit")
+    if config["input_export_sha256"] != _sha(sm3["input_file"]) or config["raw_source_sha256"] != _sha(sm3["source_file"]):
+        raise ValueError("All-trials fit/input/source provenance mismatch")
+    if config["parent_cv_fit_config_sha256"] != _sha(Path(sm3["fit_dir"]) / "fit_config.json"):
+        raise ValueError("Final all-trials fit does not belong to the frozen CV analysis")
+    parameters = pd.read_csv(root / "parameters_by_condition.csv", float_precision="round_trip")
+    required = {"condition_index", "backgroundNoiseLvl", "targetVisibility", "sensory_sd_zero_speed", "p_switch",
+                "acquisition_rate_per_s", "loss_rate_per_s", "beta_velocity", "sigma_motor", "sensorimotor_latency_ms",
+                "in_sample_nll_per_obs", "in_sample_n_obs"}
+    if not required <= set(parameters) or "fold" in parameters or "test_nll_per_obs" in parameters:
+        raise ValueError("Final parameter table must contain one all-trial estimate per condition")
+    if parameters[["backgroundNoiseLvl", "targetVisibility"]].duplicated().any():
+        raise ValueError("Duplicate final all-trial condition")
+    model=joblib.load(root / "sm3_model.joblib")
+    if model.get("fit_design",{}).get("fit_role")!="all_trials" or "fit_result" not in model or any(str(k).startswith("cv_") for k in model):
+        raise ValueError("Final parameter artifact is not a separate all-trial model")
+    trial_ids=np.asarray(model["trial_idx"],int)
+    if len(trial_ids)!=config["n_trials"] or len(np.unique(trial_ids))!=len(trial_ids):
+        raise ValueError("Final all-trial model has duplicate/missing trial identifiers")
+    fitted={int(row["condition_index"]):row for row in model["fit_result"]["condition_fits"]}
+    if set(fitted)!=set(parameters.condition_index):
+        raise ValueError("Final model and parameter CSV condition sets differ")
+    for row in parameters.itertuples():
+        for field in ("sensory_sd_zero_speed","p_switch","acquisition_rate_per_s","loss_rate_per_s","beta_velocity","sigma_motor","sensorimotor_latency_ms"):
+            if not np.isclose(getattr(row,field),fitted[int(row.condition_index)][field],rtol=1e-12,atol=1e-12):
+                raise ValueError("Final parameter CSV differs from the fitted all-trial model")
+    objectives = np.asarray(diagnostic["training_objectives"], float)
+    selected = int(diagnostic["selected_start"])
+    if not np.isfinite(objectives).all() or selected != int(np.argmin(objectives)) + 1:
+        raise ValueError("All-trials optimizer start was not selected by training NLL")
+    shared = {}
+    for field in ("beta_velocity", "sigma_motor", "sensorimotor_latency_ms"):
+        values = parameters[field].to_numpy(float)
+        if not np.isfinite(values).all() or not np.allclose(values, values[0], rtol=0, atol=1e-12):
+            raise ValueError("All-trials shared parameters differ between conditions")
+        shared[field] = float(values[0])
+    bounds = []
+    for row in parameters.itertuples():
+        for field, key in (("sensory_sd_zero_speed", "sensory_sd_bounds"), ("p_switch", "p_switch_bounds"),
+                           ("sigma_motor", "sigma_bounds"), ("beta_velocity", "beta_velocity_bounds"),
+                           ("sensorimotor_latency_ms", "sensorimotor_latency_bounds_ms")):
+            for side, edge in zip(("lower", "upper"), config["base_defaults"][key]):
+                if np.isclose(getattr(row, field), edge, rtol=1e-5, atol=1e-7):
+                    bounds.append(dict(condition=int(row.condition_index), parameter=field, bound=side, value=float(edge)))
+    theta_bounds=[];theta=np.asarray(model["fit_result"]["theta"],float);model_config=model["config"]
+    lo,hi=model_config["difficulty_slope_bounds"];hazard_lo,hazard_hi=model_config["hazard_rate_bounds"]
+    lows=[np.log(hazard_lo),lo,lo,np.log(hazard_lo),lo,lo];highs=[np.log(hazard_hi),hi,hi,np.log(hazard_hi),hi,hi]
+    theta_names=["log acquisition baseline","acquisition background slope","acquisition visibility slope","log loss baseline","loss background slope","loss visibility slope"]
+    for name,value,low,high in zip(theta_names,theta,lows,highs):
+        for side,edge in (("lower",low),("upper",high)):
+            if np.isclose(value,edge,rtol=1e-5,atol=1e-7):theta_bounds.append(dict(parameter=name,bound=side,value=float(value)))
+    audit = dict(schema="human-final-all-trials-parameter-audit-v1", nTrials=int(config["n_trials"]),trialIds=trial_ids.tolist(),
+        selectedStart=selected, trainingNll=float(diagnostic["training_objective"]),
+        inSampleNll=_weighted_nll(parameters.in_sample_nll_per_obs, parameters.in_sample_n_obs),
+        convergence=diagnostic["convergence"], allStartsConverged=bool(diagnostic["all_starts_converged"]),
+        allInnerOptimizersSuccessful=bool(diagnostic["all_inner_optimizers_successful"]),
+        sharedParameters=shared, scalarParameterBoundHits=bounds,hazardTheta=theta.tolist(),hazardThetaBoundHits=theta_bounds,
+        provenance=[dict(path=str(root / name), sha256=_sha(root / name)) for name in
+                    ("sm3_model.joblib", "parameters_by_condition.csv", "fit_config.json", "fit_diagnostics.json", "optimization_history.json")])
+    return audit, parameters
+
+
 def _fit_pages(sm3, output, relative):
     audit, parameters, history = _fit_data(sm3)
+    final_audit, final_parameters = _all_trial_fit_data(sm3)
+    if final_audit["nTrials"] != audit["nTrials"] or set(final_audit["trialIds"])!=set(audit["trialIds"]):
+        raise ValueError("Final and CV fits do not include the same eligible trials")
+    audit["finalAllTrials"] = final_audit
     fig, axes = plt.subplots(1, 2, figsize=(11.2, 4.2), layout="constrained")
     colors = plt.get_cmap("tab10")
     for (start, fold), rows in history.groupby(["start", "fold"]):
@@ -506,21 +603,20 @@ def _fit_pages(sm3, output, relative):
     axes[1].set_yticks(range(len(keys)), ["Clear" if bg == -1 else f"Visibility {vis:.1f}" for bg, vis in keys])
     axes[1].set_xticks(range(values.shape[1]), [str(v) for v in sorted(parameters.fold.unique())]); axes[1].set_xlabel("Held-out fold")
     for y, x in np.ndindex(values.shape):
-        color = INK if im.norm(values[y, x]) > .65 else "white"
-        axes[1].text(x, y, f"{values[y, x]:.2f}", ha="center", va="center", color=color, fontsize=8)
+            color = GRAY if not np.isfinite(values[y, x]) else (INK if im.norm(values[y, x]) > .65 else "white")
+            axes[1].text(x, y, f"{values[y, x]:.2f}" if np.isfinite(values[y, x]) else "NA\n(no test obs)", ha="center", va="center", color=color, fontsize=8)
     axes[1].set_title("B   Held-out NLL by condition", loc="left"); fig.colorbar(im, ax=axes[1], label="NLL / observation")
     save(fig, output, "sm3_fit_convergence")
     fig, axes = plt.subplots(2, 2, figsize=(11.2, 6.0), layout="constrained")
     labels = ["Clear" if bg == -1 else f"{vis:.1f}" for bg, vis in keys]
-    for fold, rows in parameters.groupby("fold"):
-        ordered = [rows[(rows.backgroundNoiseLvl == bg) & (rows.targetVisibility == vis)].iloc[0] for bg, vis in keys]
-        for ax, field, title, ylabel in zip(axes.flat,
-            ["sensory_sd_zero_speed", "p_switch", "acquisition_rate_per_s", "loss_rate_per_s"],
-            ["A   Sensory SD", "B   Target-switch probability", "C   Tracking acquisition (N to T)", "D   Tracking loss (T to N)"],
-            ["Zero-speed sensory SD (deg)", "Switch probability at median step interval", "Acquisition rate (1/s)", "Loss rate (1/s)"]):
-            ax.plot(range(len(keys)), [row[field] for row in ordered], "o-", markersize=3, label=f"Fold {fold}")
-            ax.set_xticks(range(len(keys)), labels); ax.set_yscale("log"); style(ax, "Target visibility; Clear = no background", ylabel); ax.set_title(title, loc="left")
-    axes[0, 0].legend(fontsize=8); fig.suptitle("SM3 parameters | fitted separately within each training fold", fontsize=14, fontweight="semibold")
+    ordered = [final_parameters[(final_parameters.backgroundNoiseLvl == bg) & (final_parameters.targetVisibility == vis)].iloc[0] for bg, vis in keys]
+    for ax, field, title, ylabel in zip(axes.flat,
+        ["sensory_sd_zero_speed", "p_switch", "acquisition_rate_per_s", "loss_rate_per_s"],
+        ["A   Sensory SD", "B   Fitted target-switch probability", "C   Tracking acquisition (N to T)", "D   Tracking loss (T to N)"],
+        ["Zero-speed sensory SD (deg)", "Fitted switch probability / reference step", "Acquisition rate (1/s)", "Loss rate (1/s)"]):
+        ax.plot(range(len(keys)), [row[field] for row in ordered], "o-", markersize=4, color="#137b83")
+        ax.set_xticks(range(len(keys)), labels); ax.set_yscale("log"); style(ax, "Target visibility; Clear = no background", ylabel); ax.set_title(title, loc="left")
+    fig.suptitle("Final SM3 parameters | one separate fit to all eligible trials", fontsize=14, fontweight="semibold")
     save(fig, output, "sm3_fit_parameters")
     rows = [[str(r["fold"]), r["nTrainTrials"], r["nTestTrials"], r["nTestObservations"], _num(r["heldOutNll"], 4), r["selectedStart"], r["cycles"]] for r in audit["selectedFolds"]]
     minimum_agreement = min(s["filteredMapAgreementWithSelected"] for s in audit["allStarts"])
@@ -528,19 +624,24 @@ def _fit_pages(sm3, output, relative):
     failed = sum(not f["optimizerSuccess"] for s in audit["allStarts"] for f in s["folds"])
     filtered = audit["occupancy"][0]
     page1 = dict(title="SM3 fit: data, cross-validation and convergence", figure=f"{relative}/sm3_fit_convergence.png", figure_height=225,
-        caption="All training histories and selected-model held-out scores. Optimizer starts are selected separately per fold using training NLL only.",
+        caption="All training histories and selected-model held-out scores. Starts are selected per fold using training NLL only. NA cells contain no held-out observations; observation-weighted NLL aggregates exclude those cells rather than assigning zero NLL.",
         paragraphs=[f"The existing distance-gated three-state model was jointly fit to {audit['nTrials']} whole trials, with {audit['config']['n_folds']} frozen folds and {len(audit['allStarts'])} starts. {audit['nScoredSteps']:,} of {audit['nSteps']:,} exported steps were scored; {audit['nMaskedSteps']:,} remain missing. Included recordings share scientific parameters; every trial restarts its state sequence.",
             f"Filtered MAP labels {filtered['nNonTracking']:,} scored steps as non-tracking and {filtered['nLeft'] + filtered['nRight']:,} as a target. Held-out NLL: {_num(audit['cvMetrics']['nll_per_observation'], 4)} per observation. {unfinished} start/fold fits reached the cycle budget; {failed} report an inner-optimizer failure. Minimum filtered-MAP start agreement: {100 * minimum_agreement:.3f}%. These checks assess numerical stability, not model identification or state accuracy."],
         table=[["Fold", "Train trials", "Test trials", "Scored steps", "Test NLL", "Start", "Cycles"]] + rows,
         column_widths=[36, 62, 60, 94, 87, 66, 94])
-    shared = [[r["fold"], _num(r["sigmaMotorDeg"], 3), _num(r["betaVelocity"], 3), _num(r["latencyMs"], 2)] for r in audit["selectedFolds"]]
-    bound_names = sorted(set(b["parameter"] for b in audit["parameterBoundHits"] + audit["hazardThetaBoundHits"]))
-    page2 = dict(title="SM3 fitted parameters and interpretation", figure=f"{relative}/sm3_fit_parameters.png", figure_height=300,
-        caption="Sensory SD and reference-step switch probabilities vary by condition. Motor SD, velocity scaling, latency and difficulty-dependent hazard functions are shared across conditions within a fold.",
-        table=[["Fold", "Motor SD (deg)", "Velocity scaling beta", "Fitted latency (ms)"]] + shared,
+    final = final_audit["sharedParameters"]
+    shared = [[f"All {final_audit['nTrials']} trials", _num(final["sigma_motor"], 3), _num(final["beta_velocity"], 3), _num(final["sensorimotor_latency_ms"], 2)]]
+    bound_names = sorted(set(b["parameter"] for b in final_audit["scalarParameterBoundHits"]+final_audit["hazardThetaBoundHits"]))
+    convergence = final_audit["convergence"]
+    page2 = dict(title="SM3 final all-trial parameters and interpretation", figure=f"{relative}/sm3_fit_parameters.png", figure_height=280,
+        caption="Final parameter estimates come from a separate fit to all eligible trials, never an average or selection of fold estimates. The fitted switch parameter is not an observed switch rate or bout duration. CV states used elsewhere remain held out.",
+        table=[["Parameter fit", "Motor SD (deg)", "Velocity scaling beta", "Fitted latency (ms)"]] + shared,
         column_widths=[50, 120, 150, 179],
-        paragraphs=["Parameters at configured bounds: " + (", ".join(bound_names) if bound_names else "none") + ". A boundary value is constrained by the fit and is not a measured physiological latency.",
-            "This all-two-target analysis jointly estimates sensory, motor and latency terms without a one-target calibration. Held-out parameters exclude the whole trial, but its gaze still determines its states. Model gaze uses 5-Hz zero-phase filtering, short-blink interpolation and median step aggregation; filtered posterior states therefore do not imply untouched, fully causal raw-gaze processing."])
+        paragraphs=[f"All-trial training NLL: {_num(final_audit['trainingNll'],4)} per observation; selected start {final_audit['selectedStart']} using training NLL only. Selected optimization converged: {convergence['converged']}; all starts converged: {final_audit['allStartsConverged']}; all inner optimizers successful: {final_audit['allInnerOptimizersSuccessful']}. These are in-sample fit diagnostics, not held-out performance.",
+            "Parameters at configured bounds: " + (", ".join(bound_names) if bound_names else "none") + ". A boundary value is constrained by the fit and is not a measured physiological latency.",
+            "This all-two-target analysis jointly estimates sensory, motor and latency terms without a one-target calibration. Model gaze uses 5-Hz zero-phase filtering, short-blink interpolation and median step aggregation. Final all-trial estimates do not replace held-out states in CCG or behavior summaries."])
+    _json(output / "final_all_trial_fit_audit.json", final_audit)
+    final_parameters.to_csv(output / "parameters_by_condition_all_trials.csv", index=False, float_format="%.17g")
     return [page1, page2], audit, parameters, history
 
 
@@ -568,6 +669,10 @@ def prepare_standard_report_data(bundle: dict, output_dir: Path) -> dict:
             path = directory / name; sources.append(dict(role="frozen_qc", path=str(path), sha256=_sha(path)))
     mapping = _load_mapping(bundle, tables)
     trials = _pool_trials(tables, mapping, [s["session_id"] for s in sessions])
+    selection = _selection_accounting(bundle, len(trials))
+    n_recordings = int(bundle.get("n_recordings", len(bundle.get("recordings", sessions))))
+    if n_recordings < len(sessions):
+        raise ValueError("Contributing QC recordings exceed recording inventory")
     trials = _attach_reward_centers(trials, bundle["sm3"]["input_file"])
     trials["recordingDate"] = [recording_dates[int(i) - 1] for i in trials.sessionIndex]
     if any(q["geometry"] != qcs[0]["geometry"] for q in qcs[1:]):
@@ -586,9 +691,9 @@ def prepare_standard_report_data(bundle: dict, output_dir: Path) -> dict:
     blocks = trials.groupby(["sessionIndex", "jointBlock"]).ngroups
     stored_centers = trials[["rewardCenterXpx", "rewardCenterYpx"]].drop_duplicates()
     centers = trials[["rewardCenterDisplayXpx", "rewardCenterDisplayYpx"]].drop_duplicates()
-    recording_word = "recording" if len(sessions) == 1 else "recordings"
+    recording_word = "recording" if n_recordings == 1 else "recordings"
     day_word = "session" if n_sessions == 1 else "sessions"
-    identity = f"{bundle['participant']} | {day_word} " + ", ".join(session_dates) + f" | {len(sessions)} {recording_word}"
+    identity = f"{bundle['participant']} | {day_word} " + ", ".join(session_dates) + f" | {n_recordings} {recording_word}"
     _qc_figures(trials, groups, qc, figure_dir, identity)
     trials.to_csv(data_dir / "main_trials.csv", index=False, float_format="%.17g")
     mapping.to_csv(data_dir / "trial_mapping.csv", index=False, float_format="%.17g")
@@ -613,6 +718,12 @@ def prepare_standard_report_data(bundle: dict, output_dir: Path) -> dict:
     fit_pages, fit_audit, parameters, history = _fit_pages(bundle["sm3"], fit_dir, "_fit")
     fold_paragraph, fold_methods = _fold_policy_prose(bundle, n_sessions, len(sessions))
     fit_pages[0]["paragraphs"].append(fold_paragraph)
+    fit_pages[0]["paragraphs"].append(
+        f"Eligibility: {selection['main_attempts']} main attempts, {selection['completed_main_attempts']} completed main trials, "
+        f"and {selection['sm3_eligible_trials']} completed/scored two-target model trials. "
+        f"Excluded from SM3: {selection['one_target_main']} single-target main trials and "
+        f"{selection['aborted_or_unscored_main']} aborted/unscored main attempts. "
+        f"{len(sessions)} of {n_recordings} recordings contribute eligible trials.")
     if fit_audit["nTrials"] != len(trials) or set(fit_audit["trialIds"]) != set(trials.trialIndex):
         raise ValueError("QC and frozen fitted-trial identifiers differ")
     fold_source = pd.read_csv(Path(bundle["sm3"]["fit_dir"]) / "folds.csv", float_precision="round_trip")
@@ -637,7 +748,7 @@ def prepare_standard_report_data(bundle: dict, output_dir: Path) -> dict:
         "Strict held-out three-state MAP defines tracking; non-tracking/ties/missing steps are excluded from CCG runs. Minimum retained target-run duration is 0.1 s, with no bridging. CCG separately uses 2-Hz gaze filtering, no blink interpolation, actual frame-step target mapping, step aggregation and equal-trial means.",
         "Pointwise whole-trial CCG bootstrap intervals condition on the fitted models and inferred states; they exclude refitting and between-participant uncertainty. Gaze-derived state selection is not independent behavioral validation; CCG peaks and fitted latency terms are not physiological latency measurements.",
         "Calibration arrows use saved numeric target/gaze means and signed errors from the matching companion MAT validation summary. Calibration validation accuracy and within-fixation spread are distinct from task-tracking precision. No raw gaze stream or participant free text is copied into report data."]
-    methods = [["Item", "Choice"], ["Input", f"{n_sessions} {day_word}, {len(sessions)} {recording_word}, {len(trials)} completed/scored main trials; explicit source/analysis trial mapping."],
+    methods = [["Item", "Choice"], ["Input", f"{n_sessions} {day_word}, {n_recordings} {recording_word} ({len(sessions)} contributing), {len(trials)} completed/scored two-target model trials; explicit source/analysis trial mapping."],
         ["Geometry", f"{qc['geometry']['screenRect'][2]} x {qc['geometry']['screenRect'][3]} pixels; {qc['geometry']['monitorWidthCm']:.2f} cm monitor; {qc['geometry']['viewingDistanceCm']:.2f} cm viewing distance."],
         ["Native gaze", "Already calibrated pixels; original tracker/PTB anchors; mean available eyes; original per-trial calibration."],
         ["SM3", "Existing distance-gated three-state model; joint sensory/motor/latency pilot fit; fixed initial-left/right identities; whole-trial CV."],
@@ -647,18 +758,19 @@ def prepare_standard_report_data(bundle: dict, output_dir: Path) -> dict:
         ["Limits", "Within-participant, same-gaze-conditioned descriptions; no physiological latency, population or causal reward-effect claims."]]
     scope = "This session comprises" if n_sessions == 1 else f"These {n_sessions} sessions comprise"
     base = dict(title=f"{bundle['participant']} | " + ("Session quality report" if n_sessions == 1 else "Participant quality report"), subtitle=identity + " | " + bundle.get("analysis_date", ""), footer=identity + " | Standard human analysis",
-        metrics=[dict(value=len(trials), label="completed main trials"), dict(value=f"{100 * finite_fraction:.2f}%", label="finite native gaze samples"),
+        metrics=[dict(value=len(trials), label="SM3-eligible two-target trials"), dict(value=f"{100 * finite_fraction:.2f}%", label="finite eligible-trial gaze samples"),
             dict(value=f"{trials.samplingHz.median():.0f} Hz", label="native tracker cadence"), dict(value=f"{observed:.1f} Hz", label="typical recorded flip cadence"),
             dict(value=len(epochs), label="matched calibration epochs"), dict(value=blocks, label="recording-specific reward blocks")],
-        overview=[scope + f" {len(sessions)} {recording_word} and {qc['nSavedTrials']} saved trial records (" + "; ".join(f"{n} {phase}" for phase, n in phases.items()) + f"). Main analyses use {len(trials)} completed, scored trials; each has two targets.",
+        overview=[scope + f" {n_recordings} {recording_word}: {selection['main_attempts']} main attempts, {selection['completed_main_attempts']} completed main trials and {len(trials)} eligible two-target trials. "
+                  f"SM3 excludes {selection['one_target_main']} single-target and {selection['aborted_or_unscored_main']} aborted/unscored main attempts. {len(sessions)} recordings contribute model trials; zero-eligible recordings remain in the inventory.",
             "Saved target visibility: " + ", ".join(f"{x:g}" for x in sorted(trials.visibility.unique())) + ". Saved motion coherence: " + ", ".join(f"{x:g}" for x in sorted(trials.coherence.unique())) + ". No-background trials remain a separate reference.",
             f"The selected trials cover {blocks} recording-specific reward blocks and {len(centers)} distinct display reward centers. Recording boundaries are marked when multiple recordings are pooled. Original trial indices are preserved in the mapping; analysis indices are unique across recordings."],
         overview_figure="_qc/figures/qc_overview.png", overview_caption="Counts and performance describe this participant. Calibration, timing and inferred-state analyses retain their own denominators.",
         pages=[dict(title="Clocks and recording quality", figure="_qc/figures/timing_quality.png", figure_height=305,
                     caption="Completed/scored main trials; observed flips, native gaze clocks and saved estimates remain distinct.", paragraphs=paragraph),
                dict(title="Methods and reproducibility", table=methods, column_widths=[102, 397], paragraphs=methods_notes)])
-    metrics = dict(participant=bundle["participant"], nSessions=n_sessions, nRecordings=len(sessions), sessionDates=session_dates,
-        recordingDates=recording_dates, nSavedTrials=qc["nSavedTrials"], phaseCounts=phases,
+    metrics = dict(participant=bundle["participant"], nSessions=n_sessions, nRecordings=n_recordings, nContributingRecordings=len(sessions), selectionSummary=selection, sessionDates=session_dates,
+        recordingDates=recording_dates, nSavedTrials=qc["nSavedTrials"], nSavedTrialsScope="Contributing QC recordings only; full attempted-main inventory is selectionSummary", phaseCounts=phases,
         foldPolicy=bundle.get("scientific_settings", {}).get("fold_policy", "condition_balanced"),
         foldPolicyNote=bundle.get("scientific_settings", {}).get("fold_policy_note", ""),
         nMainTrials=len(trials), nNativeMainSamples=n_samples, weightedFiniteNativeFraction=finite_fraction,
@@ -671,6 +783,7 @@ def prepare_standard_report_data(bundle: dict, output_dir: Path) -> dict:
         if Path(epoch["calibrationFile"]).is_file():
             sources.append(dict(role="numeric_calibration_validation_summary", path=epoch["calibrationFile"], sha256=epoch["sourceSha256"]))
     for directory, names in ((Path(bundle["sm3"]["fit_dir"]), ["fit_config.json", "sm3_model.joblib", "folds.csv"]),
+                              (Path(bundle["sm3"]["all_trial_fit_dir"]), ["fit_config.json", "sm3_model.joblib", "parameters_by_condition.csv", "fit_diagnostics.json", "optimization_history.json"]),
                               (Path(bundle["sm3"]["ccg_dir"]), ["sm3_ccg_summary.json"])):
         for name in names:
             path = directory / name
@@ -678,7 +791,17 @@ def prepare_standard_report_data(bundle: dict, output_dir: Path) -> dict:
                 sources.append(dict(role="frozen_sm3", path=str(path), sha256=_sha(path)))
     artifacts = {str(path.relative_to(output)).replace("\\", "/"): str(path.relative_to(output)).replace("\\", "/")
                  for directory in (output / "_qc", fit_dir, calibration_dir) for path in directory.rglob("*") if path.is_file()}
-    result = dict(base_content=base, fit_pages=fit_pages, calibration_pages=cal_pages, native_page=native_page,
+    try:
+        from .standard_report_states import build_state_panels
+    except ImportError:
+        from standard_report_states import build_state_panels
+    state_result = build_state_panels(bundle, output / "_states")
+    metrics["states"] = state_result["metrics"]
+    artifacts.update({str(path.relative_to(output)).replace("\\", "/"):str(path.relative_to(output)).replace("\\", "/")
+                      for path in (output / "_states").rglob("*") if path.is_file()})
+    sources.extend(dict(role="heldout_state_statistics", **record) for record in state_result["metrics"]["provenance"])
+    _json(output / "standard_report_data_metrics.json", metrics)
+    result = dict(base_content=base, fit_pages=fit_pages, state_pages=state_result["state_pages"], calibration_pages=cal_pages, native_page=native_page,
         methods_notes=methods_notes, metrics=metrics, artifacts=artifacts, source_files=sources)
     _json(output / "standard_report_data.json", result)
     return _plain(result)

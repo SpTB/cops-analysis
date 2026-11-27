@@ -36,8 +36,10 @@ CCG_OPTIONS = dict(ccgTimebase="step", targetStepTimingMode="frame", stepClockOf
     lowpassHz=2, interpBlinkSec=0, aggregateMode="trial", demeanMode="chunk",
     minChunkSec=.1, minTrackingSec=.1, trackingBridgeMaxSec=0, ccgWindowSec=[-.5,1.5])
 SCIENTIFIC_FILES = ["human/fit_human_sm3.py", "lqg-main/notebooks/tid.py",
-    "lqg-main/notebooks/sm.py", "lqg-main/notebooks/cops_eye.py"]
+    "lqg-main/notebooks/sm.py", "lqg-main/notebooks/cops_eye.py", "human/sm3_full_fit.py"]
 MANIFEST_NAMES = {"delivery_manifest.json", "report_manifest.json", "pipeline_artifact_manifest.json"}
+CV_REQUIRED_ARTIFACTS = ("fit_config.json","fit_diagnostics.json","sm3_model.joblib","heldout_predictions.mat",
+    "parameters_by_fold_condition.csv","optimization_history.json")
 SKIP_DIRS = {".git", ".venv", "__pycache__", "runtime_cache", "source_snapshot", "pdf_qa"}
 
 
@@ -189,6 +191,20 @@ def _semantic_digest(value):
     return digest.hexdigest()
 
 
+def _recording_layout(path,participant_folder):
+    relative=Path(path).relative_to(participant_folder)
+    folders=[piece.casefold() for piece in relative.parts[:-1]]
+    scope=Path(participant_folder)
+    for piece in relative.parts[:-1]:
+        if re.fullmatch(r"20\d{2}[.\-_]\d{2}[.\-_]\d{2}",piece):
+            scope=Path(participant_folder)/Path(*relative.parts[:relative.parts.index(piece)+1])
+    if any("practice" in piece or "instruction" in piece for piece in folders):return scope,"practice"
+    if any(piece in {"edf","logs","log"} for piece in folders):return scope,"edf/log"
+    if any("eyecal" in piece for piece in [*folders,relative.name.casefold()]):return scope,"calibration"
+    if re.search(r"dailylog|practice|instruction|eyecal",relative.name,re.I):return scope,"companion"
+    return scope,"experimental" if "experimental" in folders else "legacy"
+
+
 def discover_sessions(participant, project_root, session_files=None):
     """Identify canonical recordings by contents; preserve source-index mapping.
 
@@ -207,8 +223,10 @@ def discover_sessions(participant, project_root, session_files=None):
     if len(folders)!=1: raise ValueError(f"Expected one participant folder for {participant} under {data}")
     folder = folders[0]
     paths = [Path(p).resolve() for p in session_files] if session_files is not None else sorted(folder.rglob("*.mat"))
+    layouts={path:_recording_layout(path,folder) for path in paths}
+    experimental_scopes={scope for scope,role in layouts.values() if role=="experimental"}
     inventory, groups, name_groups = [], {}, {}
-    calibration = sorted(str(p.resolve()) for p in folder.rglob("*.mat") if re.search(r"eyecal",p.name,re.I))
+    calibration = sorted(str(p.resolve()) for p in folder.rglob("*.mat") if _recording_layout(p,folder)[1]=="calibration")
     calibration_by_time={}
     for path in calibration:
         calibration_ex=_load_ex(path)
@@ -218,8 +236,11 @@ def discover_sessions(participant, project_root, session_files=None):
     for path in paths:
         if folder.resolve() not in path.resolve().parents:
             raise ValueError("Explicit session_files must belong to the requested participant folder")
-        if re.search(r"eyecal|dailylog|practice", path.name, re.I):
-            inventory.append(dict(file=str(path), action="excluded", reason="calibration/log/practice companion")); continue
+        scope,role=layouts[path]
+        if role in {"calibration","companion","practice","edf/log"}:
+            inventory.append(dict(file=str(path), action="excluded", reason=role+" companion/tree")); continue
+        if session_files is None and role!="experimental" and scope in experimental_scopes:
+            inventory.append(dict(file=str(path),action="excluded",reason="authoritative experimental/ recordings exist in this dated scope"));continue
         ex = _load_ex(path)
         if not isinstance(ex,dict) or "Trials" not in ex:
             inventory.append(dict(file=str(path), action="excluded",reason="does not contain ex.Trials")); continue
@@ -227,17 +248,19 @@ def discover_sessions(participant, project_root, session_files=None):
         main = [(i+1,t) for i,t in enumerate(trials) if str(t.get("runPhase",""))=="main"]
         if not main:
             inventory.append(dict(file=str(path),action="excluded",reason="no main-phase trials")); continue
-        if any(not bool(t.get("trialCompleted",False)) or not bool(t.get("trialScored",False)) for _,t in main):
-            raise ValueError(f"Partial/unscored main trials in {path.name}; define treatment explicitly")
-        if any(int(t.get("target_num",0))!=2 for _,t in main):
-            raise ValueError(f"Current human SM3 entry requires two-target main trials: {path.name}")
+        completed=[(i,t) for i,t in main if bool(t.get("trialCompleted",False)) and bool(t.get("trialScored",False))]
+        eligible=[(i,t) for i,t in completed if int(t.get("target_num",0))==2]
+        attempt_inventory=[]
+        for i,t in main:
+            complete=bool(t.get("trialCompleted",False));scored=bool(t.get("trialScored",False));targets=int(t.get("target_num",0))
+            reason="" if complete and scored and targets==2 else ("aborted_or_unscored" if not(complete and scored) else "unsupported_target_number")
+            attempt_inventory.append(dict(original_trial_index=i,completed=complete,scored=scored,target_num=targets,
+                eligible_for_sm3=not bool(reason),exclusion_reason=reason,
+                background=float(t.get("background_noise_lvl",np.nan)),visibility=float(t.get("target_visibility",np.nan))))
         globals_ = {key:_field(ex,key) for key in ("setup.screenRect","setup.monitorWidth","setup.viewingDistance",
             "setup.inputSampleRate","setup.adc.Rate","setup.horEyeSign","setup.refreshRate","fix.PCtr","exp.CoPs","stim.seq")}
         signature = _semantic_digest(dict(Trials=trials,scientificGlobals=globals_))
         stem = re.sub(r"\(\d+\)$", "", path.stem).casefold()
-        if stem in name_groups and name_groups[stem]!=signature:
-            raise ValueError(f"Copy-suffixed session has different trials/settings: {path.name}; choose session_files explicitly")
-        name_groups[stem]=signature
         match = re.search(r"_(\d{1,2})[.:](\d{2})(?:\.|_)",path.name)
         trial_clock=np.asarray(trials[0].get("ID",[])).ravel()
         header_clock=np.asarray(_field(ex,"Header.fileID",[])).ravel()
@@ -251,7 +274,11 @@ def discover_sessions(participant, project_root, session_files=None):
         else:
             raise ValueError(f"Missing saved session/trial date in {path.name}")
         session_id = recorded.strftime("%Y-%m-%d_")+(f"{int(match[1]):02d}{match[2]}" if match else recorded.strftime("%H%M%S"))
-        cells = Counter((float(t.get("background_noise_lvl",np.nan)),float(t.get("target_visibility",np.nan))) for _,t in main)
+        name_key=(recorded.date().isoformat(),stem)
+        if name_key in name_groups and name_groups[name_key]!=signature:
+            raise ValueError(f"Copy-suffixed session has different trials/settings: {path.name}; choose session_files explicitly")
+        name_groups[name_key]=signature
+        cells = Counter((float(t.get("background_noise_lvl",np.nan)),float(t.get("target_visibility",np.nan))) for _,t in eligible)
         if any(not np.all(np.isfinite(key)) for key in cells):
             raise ValueError(f"Missing scientific condition in {path.name}")
         epoch_indices={}
@@ -259,26 +286,35 @@ def discover_sessions(participant, project_root, session_files=None):
             saved=_field(t,"eyeCal.native.savedAtPTB")
             if saved is not None and np.asarray(saved).size==1:epoch_indices.setdefault(float(saved),[]).append(i)
         epoch_files=sorted({calibration_by_time[saved] for saved in epoch_indices if saved in calibration_by_time})
-        candidate = dict(session_id=session_id, raw_file=str(path), raw_sha256=sha256(path),
+        candidate = dict(session_id=session_id, raw_file=str(path), raw_sha256=sha256(path),discovery_role=role,
             recording_id=session_id,recording_date=recorded.date().isoformat(),session_group=recorded.date().isoformat(),
             trial_semantic_sha256=signature, recording_time=recorded.isoformat(),recording_time_source=recorded_source,
             first_trial_time=datetime(*[int(v) for v in trial_clock[:6]]).isoformat() if len(trial_clock)>=6 else None,n_saved_trials=len(trials),
-            n_main_trials=len(main), original_trial_indices=[i for i,_ in main], calibration_files=epoch_files,
-            calibration_epochs=[dict(saved_at_ptb=saved,n_main_trials=len(indices),original_trial_indices=indices,
+            n_main_trials=len(eligible),n_sm3_trials=len(eligible),n_main_attempts=len(main),n_completed_main_attempts=len(completed),
+            n_one_target_main=sum(int(t.get("target_num",0))==1 for _,t in completed),
+            n_aborted_or_unscored_main=len(main)-len(completed),
+            n_unsupported_target_main=sum(int(t.get("target_num",0))!=2 for _,t in completed),
+            original_trial_indices=[i for i,_ in eligible],main_attempt_indices=[i for i,_ in main],
+            main_trial_inventory=attempt_inventory,sm3_eligible=bool(eligible),
+            sm3_exclusion_reason="" if eligible else "no completed/scored two-target main trials",calibration_files=epoch_files,
+            calibration_epochs=[dict(saved_at_ptb=saved,n_main_trials=sum(i in {j for j,_ in eligible} for i in indices),
+                n_main_attempts=len(indices),original_trial_indices=indices,
+                sm3_original_trial_indices=[i for i in indices if i in {j for j,_ in eligible}],
                 companion_file=calibration_by_time.get(saved)) for saved,indices in sorted(epoch_indices.items())],
             conditions=[dict(background=bg,visibility=vis,n_trials=n) for (bg,vis),n in sorted(cells.items())],
             phase_counts=dict(Counter(str(t.get("runPhase","unknown")) for t in trials)))
         groups.setdefault(signature,[]).append(candidate)
     sessions=[]
     for candidates in groups.values():
-        candidates.sort(key=lambda row:(bool(re.search(r"\(\d+\)\.mat$",row["raw_file"])),len(row["raw_file"]),row["raw_file"]))
+        candidates.sort(key=lambda row:(row["discovery_role"]!="experimental",bool(re.search(r"\(\d+\)\.mat$",row["raw_file"])),len(row["raw_file"]),row["raw_file"]))
         canonical=candidates[0]; canonical["duplicates"]=[dict(raw_file=row["raw_file"],raw_sha256=row["raw_sha256"],reason="all trials and scientific globals semantically identical") for row in candidates[1:]]
         sessions.append(canonical)
     sessions.sort(key=lambda row:(row["recording_time"],row["raw_file"]))
     if not sessions: raise ValueError(f"No usable main-session MAT recordings for {participant}")
     ids=[row["session_id"] for row in sessions]
     for row in sessions:
-        if ids.count(row["session_id"])>1: row["session_id"]+="_"+row["raw_sha256"][:8]
+        if ids.count(row["session_id"])>1:
+            row["session_id"]+="_"+row["raw_sha256"][:8];row["recording_id"]=row["session_id"]
     return sessions, inventory
 
 
@@ -353,7 +389,8 @@ def _module(name):
 def _current_model():
     fit=_module("fit_human_sm3")
     return dict(base_defaults=_plain(fit.BASE_DEFAULTS),sm3_defaults=_plain(fit.SM3_DEFAULTS),
-        source_hashes={name:sha256(ROOT/name) for name in SCIENTIFIC_FILES})
+        source_hashes={name:sha256(ROOT/name) for name in SCIENTIFIC_FILES},
+        all_trial_helper_sha256=sha256(ROOT/"human/sm3_full_fit.py"))
 
 
 def _new_cache(cache,stage,identity):
@@ -431,6 +468,69 @@ def validate_fit_convergence(folder):
         scope="Recorded selected start in each held-out fold; all-start stability is reported separately.")
 
 
+def validate_all_trial_fit(folder,cv_folder=None):
+    """Validate the separately sealed all-trial estimate without loading pickle."""
+    folder=Path(folder);cv_folder=Path(cv_folder) if cv_folder is not None else folder.parent
+    config=_read(folder/"fit_config.json");cv=_read(cv_folder/"fit_config.json")
+    if config.get("schema")!="human-direct-sm3-all-trials-v1" or config.get("fit_role")!="all_trials" or config.get("held_out") is not False:
+        raise ValueError("Final estimate must have an explicit all-trials, in-sample role")
+    if config.get("parent_cv_fit_config_sha256")!=sha256(cv_folder/"fit_config.json"):
+        raise ValueError("Final estimate is bound to a different CV configuration")
+    for name in ("input_export_sha256","raw_source_sha256","base_defaults","sm3_defaults","seed","n_trials","starts","maxiter","block_cycles","block_tol"):
+        if config.get(name)!=cv.get(name):raise ValueError(f"All-trial/CV setting differs: {name}")
+    expected={key.replace("\\","/"):value for key,value in cv["source_hashes"].items()}
+    expected["human/sm3_full_fit.py"]=sha256(ROOT/"human/sm3_full_fit.py")
+    if {key.replace("\\","/"):value for key,value in config["source_hashes"].items()}!=expected:
+        raise ValueError("Final estimate scientific helper/source hashes differ")
+    manifest=_read(folder/"completion_manifest.json")
+    required={"fit_config.json","sm3_model.joblib","parameters_by_condition.csv","fit_diagnostics.json","optimization_history.json"}
+    if not required.issubset(manifest.get("files",{})):raise ValueError("Incomplete all-trial completion manifest")
+    for name,digest in manifest["files"].items():
+        path=(folder/Path(name.replace("\\","/"))).resolve()
+        if folder.resolve() not in path.parents or sha256(path)!=digest:
+            raise ValueError(f"Final estimate artifact hash differs: {name}")
+    diagnostic=_read(folder/"fit_diagnostics.json")
+    if diagnostic.get("heldOut") is not False or diagnostic.get("nTrials")!=config["n_trials"]:
+        raise ValueError("Final estimate held-out/trial-count metadata differs")
+    if diagnostic.get("all_inner_optimizers_successful") is not True or diagnostic.get("all_starts_converged") is not True:
+        raise ValueError("All final-fit starts must have successful inner optimizers and outer convergence")
+    starts=diagnostic.get("starts",[])
+    if len(starts)!=len(config["starts"]) or {row.get("start") for row in starts}!=set(range(1,len(starts)+1)):
+        raise ValueError("Final estimate is missing optimizer-start convergence evidence")
+    for row in starts:
+        status=row.get("convergence",{})
+        if status.get("converged") is not True or status.get("optimizer_success") is not True or status.get("reached_cycle_budget") is not False:
+            raise ValueError("An all-trial start is unconverged or reached its cycle budget")
+    starts=sorted(starts,key=lambda row:row["start"])
+    objectives=np.asarray([row["training_objective"] for row in starts],float)
+    if not np.all(np.isfinite(objectives)) or not np.array_equal(objectives,np.asarray(diagnostic.get("training_objectives",[]),float)):
+        raise ValueError("Final estimate start objectives are missing or inconsistent")
+    selected=int(diagnostic["selected_start"])
+    if selected!=int(np.argmin(objectives))+1 or diagnostic["convergence"]!=starts[selected-1]["convergence"]:
+        raise ValueError("Final estimate must select a converged start using training likelihood only")
+    parameters=pd.read_csv(folder/"parameters_by_condition.csv",float_precision="round_trip")
+    if not len(parameters) or not np.all(_bool_column(parameters,"optimizer_success")):
+        raise ValueError("Final estimate parameter optimizers did not succeed")
+    if "fold" in parameters or any(name.startswith(("test_","cv_")) for name in parameters):
+        raise ValueError("All-trial parameters must not masquerade as held-out estimates")
+    history=_read(folder/"optimization_history.json")
+    if not isinstance(history,list) or not history:raise ValueError("Missing final estimate convergence history")
+    history=pd.DataFrame(history)
+    if not {"cycle","nll_per_obs"}.issubset(history):raise ValueError("Incomplete final estimate convergence history")
+    count=len(history);cycles=history.cycle.to_numpy(float);values=history.nll_per_obs.to_numpy(float)
+    status=diagnostic["convergence"]
+    if (not np.array_equal(cycles,np.arange(1,count+1)) or not np.all(np.isfinite(values))
+            or status.get("completed_cycles")!=count or count>=int(config["block_cycles"])):
+        raise ValueError("Final estimate history does not demonstrate a finite early stop")
+    if count>=2:
+        improvement=float(values[-2]-values[-1]);threshold=float(config["block_tol"])*max(1.,abs(float(values[-2])))
+        if (not 0<=improvement<=threshold or not np.isclose(improvement,status["last_cycle_improvement"],rtol=1e-7,atol=1e-12)
+                or not np.isclose(threshold,status["stopping_threshold"],rtol=1e-7,atol=1e-12)):
+            raise ValueError("Final estimate convergence summary/history disagree")
+    return dict(all_trial_fit_converged=True,n_trials=int(config["n_trials"]),n_starts=len(starts),
+        selected_start=selected,completed_cycles=count,held_out=False)
+
+
 def _equal_values(left,right):
     left,right=np.asarray(left),np.asarray(right)
     if left.shape!=right.shape:return False
@@ -460,7 +560,8 @@ def validate_pooled_inputs(sessions,input_file):
 
 
 def prepare_plan(participant,project_root=None,output_dir=None,cache_dir=None,*,mirror_dir=None,analysis_date=None,
-                 session_files=None,session_date=None,pool_sessions=True,seed=SEED,n_folds=3,cycles=128,maxiter=160,starts=3,jobs=3):
+                 session_files=None,session_date=None,pool_sessions=True,seed=SEED,n_folds=5,
+                 allow_sparse_heldout=True,cycles=128,maxiter=160,starts=3,jobs=3):
     project=_project_root(project_root,participant)
     participant=str(participant)
     _participant_key(participant)
@@ -482,12 +583,21 @@ def prepare_plan(participant,project_root=None,output_dir=None,cache_dir=None,*,
     elif multiple_days:
         reports={day:prepare_plan(participant,project,output,cache,mirror_dir=mirror if mirror is not None else False,analysis_date=analysis_date,
             session_files=session_files,session_date=day,pool_sessions=pool_sessions,seed=seed,n_folds=n_folds,
-            cycles=cycles,maxiter=maxiter,starts=starts,jobs=jobs) for day in days}
+            allow_sparse_heldout=allow_sparse_heldout,cycles=cycles,maxiter=maxiter,starts=starts,jobs=jobs) for day in days}
         return dict(schema="cops-standard-human-multiday-report-plan-v1",participant=participant,
-            n_sessions=len(days),n_recordings=sum(len(p["sessions"]) for p in reports.values()),
+            n_sessions=len(days),n_recordings=sum(p["n_recordings"] for p in reports.values()),
             project_root=str(project),output_dir=str(output),mirror_dir=str(mirror) if mirror is not None else None,day_reports=reports,
             grouping_policy="Same participant and recording date form one session; different days are never pooled.")
     selected_day=sessions[0]["recording_date"]
+    recordings=sessions
+    sessions=[s for s in recordings if s["sm3_eligible"]]
+    if not sessions:raise ValueError("No completed/scored two-target main trials are available for SM3 on this participant/date")
+    selection_summary=dict(main_attempts=sum(s["n_main_attempts"] for s in recordings),
+        completed_main_attempts=sum(s["n_completed_main_attempts"] for s in recordings),
+        sm3_eligible_trials=sum(s["n_main_trials"] for s in recordings),
+        one_target_main=sum(s["n_one_target_main"] for s in recordings),
+        aborted_or_unscored_main=sum(s["n_aborted_or_unscored_main"] for s in recordings),
+        unsupported_target_main=sum(s["n_unsupported_target_main"] for s in recordings))
     if len(sessions)>1 and not pool_sessions:
         raise ValueError("One report fits all selected compatible sessions jointly; use explicit session_files to select one session")
     roots=[*_participant_output_roots(project,participant),cache,output/participant]
@@ -495,8 +605,10 @@ def prepare_plan(participant,project_root=None,output_dir=None,cache_dir=None,*,
     model=_current_model()
     settings=dict(model_preprocessing=MODEL_PREPROCESSING,ccg=CCG_OPTIONS,seed=int(seed),
         requested_folds=int(n_folds),cycles=int(cycles),maxiter=int(maxiter),starts=int(starts),jobs=int(jobs),
+        all_trial_fit=True,allow_sparse_heldout=bool(allow_sparse_heldout),
         pooling="compatible recordings within one participant-date session; original independent trial boundaries",
-        model_sources=model["source_hashes"],base_defaults=model["base_defaults"],sm3_defaults=model["sm3_defaults"])
+        model_sources=model["source_hashes"],all_trial_helper_sha256=model["all_trial_helper_sha256"],
+        base_defaults=model["base_defaults"],sm3_defaults=model["sm3_defaults"])
     steps=[]
     def choose(stage,identity,existing,folder,**extra):
         target=existing or _new_cache(cache,stage,identity)
@@ -560,21 +672,30 @@ def prepare_plan(participant,project_root=None,output_dir=None,cache_dir=None,*,
     conditions=Counter()
     for session in sessions:
         conditions.update({(r["background"],r["visibility"]):r["n_trials"] for r in session["conditions"]})
-    fold_count=min(int(n_folds),min(conditions.values()))
-    if fold_count<2:raise ValueError("Every pooled condition requires at least two independent trials for held-out SM3")
+    if isinstance(n_folds,bool) or int(n_folds)!=n_folds or n_folds<2:
+        raise ValueError("Requested n_folds must be an integer of at least two")
+    fold_count=int(n_folds)
+    if sum(conditions.values())<fold_count:
+        raise ValueError(f"Requested {fold_count} folds require at least {fold_count} eligible trials; choose n_folds explicitly")
+    if min(conditions.values())<2:
+        raise ValueError("Every condition needs at least two eligible trials so all training folds retain that condition")
+    if not allow_sparse_heldout and min(conditions.values())<fold_count:
+        raise ValueError(f"A condition has fewer than the requested {fold_count} trials; allow sparse held-out cells explicitly or choose n_folds")
     session_cells=[{(r["background"],r["visibility"]):r["n_trials"] for r in s["conditions"]} for s in sessions]
-    session_balanced=len(sessions)>1 and all(cell.get(key,0)>=2 for cell in session_cells for key in conditions)
+    session_balanced=(len(sessions)>1 and min(conditions.values())>=fold_count
+        and all(cell.get(key,0)>=2 for cell in session_cells for key in conditions))
     settings.update(n_folds=fold_count,fold_policy="recording_condition_balanced" if session_balanced else "condition_balanced",
         fold_policy_note="Balance each recording/condition and pooled condition; historical sessionLabel fields identify physical recordings" if session_balanced else "Condition-stratified whole trials; a recording/condition cell has fewer than two trials or only one recording is selected")
     expected_trials=sum(row["n_main_trials"] for row in sessions)
     def fit_check(path,j):
+        if j.get("schema")!="human-direct-sm3-cv-v1":raise ValueError("Not a CV fit configuration")
         if j["input_export_sha256"]!=input_hash or j["raw_source_sha256"]!=source_hash:raise ValueError("Different fitted inputs/source")
         if {key.replace("\\","/"):value for key,value in j["source_hashes"].items()}!=model["source_hashes"]:
             raise ValueError("Model scientific code changed")
         if j["base_defaults"]!=model["base_defaults"] or j["sm3_defaults"]!=model["sm3_defaults"]:raise ValueError("Model parameter settings changed")
         if j["n_folds"]!=fold_count or j["seed"]!=seed or j["n_trials"]!=expected_trials:raise ValueError("CV design differs")
         if j["maxiter"]<maxiter or j["block_cycles"]<cycles or len(j["starts"])<starts:raise ValueError("Cached optimizer budget below requested configuration")
-        for name in ("fit_config.json","fit_diagnostics.json","heldout_predictions.mat","parameters_by_fold_condition.csv","optimization_history.json"):
+        for name in CV_REQUIRED_ARTIFACTS:
             index.verify(path.parent/name)
         validate_fit_convergence(path.parent)
         index.verify(path.parent/"folds.csv",j["folds_sha256"])
@@ -584,7 +705,9 @@ def prepare_plan(participant,project_root=None,output_dir=None,cache_dir=None,*,
             raise ValueError("Cached fold trial set differs")
         for _,group in folds.groupby(["backgroundNoiseLvl","targetVisibility"]):
             counts=group.fold.value_counts().reindex(range(1,fold_count+1),fill_value=0).to_numpy()
-            if np.min(counts)<1 or np.ptp(counts)>1:raise ValueError("Cached condition folds differ")
+            if (np.ptp(counts)>1 or np.min(len(group)-counts)<1
+                    or (not allow_sparse_heldout and np.min(counts)<1)):
+                raise ValueError("Cached condition folds differ or omit a training condition")
         if session_balanced and mapping is not None:
             m=pd.read_csv(mapping,float_precision="round_trip",dtype={"sessionLabel":str})
             joined=m.merge(folds,left_on="globalTrialIndex",right_on="trial_no",validate="one_to_one")
@@ -592,11 +715,26 @@ def prepare_plan(participant,project_root=None,output_dir=None,cache_dir=None,*,
                 counts=group.fold.value_counts().reindex(range(1,fold_count+1),fill_value=0).to_numpy()
                 if np.ptp(counts)>1 or np.min(len(group)-counts)<1:raise ValueError("Cached session-stratified folds differ")
     found,fit_metadata=index.pick("fit_config.json",fit_check,"fit")
+    full_fit_action="reuse"
+    full_fit_error=None
+    if found:
+        try:
+            validate_all_trial_fit(found/"all_trials",found)
+        except (OSError,KeyError,TypeError,ValueError) as error:
+            full_fit_action="complete_all_trial" if not (found/"all_trials/completion_manifest.json").exists() else "blocked_final_fit"
+            full_fit_error=str(error)
     fit=choose("fit",dict(input_sha256=input_hash,source_sha256=source_hash,model=model,seed=seed,n_folds=fold_count,
         cycles=cycles,maxiter=maxiter,starts=starts,fold_policy=settings["fold_policy"]),found,None,
         input_file=str(input_file),source_file=str(source),mapping_file=str(mapping) if mapping else None,
         expected_trials=expected_trials,expected_conditions=len(conditions),n_folds=fold_count,seed=seed,
-        cycles=cycles,maxiter=maxiter,starts=starts,jobs=jobs,session_balanced=session_balanced)
+        cycles=cycles,maxiter=maxiter,starts=starts,jobs=jobs,session_balanced=session_balanced,all_trial_fit=True)
+    if found and full_fit_action!="reuse":
+        step=steps[-1];step["action"]=full_fit_action;step["all_trial_validation_note"]=full_fit_error
+        if full_fit_action=="complete_all_trial":
+            step.update(cycles=int(fit_metadata["block_cycles"]),maxiter=int(fit_metadata["maxiter"]),
+                starts=len(fit_metadata["starts"]),seed=int(fit_metadata["seed"]),n_folds=int(fit_metadata["n_folds"]))
+        else:
+            step["blocked_reason"]="Existing completed all-trial fit failed integrity/convergence validation; preserved without overwrite: "+full_fit_error
     sidecar=fit/"heldout_predictions.mat"
     sidecar_hash=index.hash(sidecar) if found else "pending:"+_fingerprint(steps[-1]["identity"])
     def ccg_check(path,j):
@@ -608,13 +746,8 @@ def prepare_plan(participant,project_root=None,output_dir=None,cache_dir=None,*,
             index.verify(path.parent/name)
     found,_=index.pick("sm3_ccg_summary.json",ccg_check,"ccg")
     ccg=choose("ccg",dict(sidecar_sha256=sidecar_hash,options=CCG_OPTIONS,
-        code=sha256(ROOT/"human/export_human_sm3_ccg.m")),found,None,source_file=str(source),prediction_file=str(sidecar))
-    if not found and sidecar.is_file():
-        old_input=_field(loadmat(sidecar,variable_names=["hmm"],simplify_cells=True),"hmm.meta.inputExportPath")
-        if old_input and not Path(old_input).is_file():
-            steps[-1]["blocked_reason"]=("Relocated frozen sidecar refers to a missing historical inputExportPath. "
-                "The current CCG exporter requires that exact path. Restore the verified input at its recorded path "
-                "or use a reviewed path-override exporter; the pipeline will not rewrite sidecars or refit to repair paths.")
+        code=sha256(ROOT/"human/export_human_sm3_ccg.m")),found,None,source_file=str(source),prediction_file=str(sidecar),
+        input_file=str(input_file))
     def figure_check(path,j):
         sources={Path(row["path"]).name:row["sha256"] for row in j["sources"]}
         if sources.get("build_human_sm3_plots.py")!=sha256(ROOT/"human/build_human_sm3_plots.py"):raise ValueError("Figure layout code changed")
@@ -646,13 +779,15 @@ def prepare_plan(participant,project_root=None,output_dir=None,cache_dir=None,*,
     behavior=choose("behavior",behavior_identity,found,None,source_file=str(source),prediction_file=str(sidecar))
     bundle=dict(schema="cops-standard-human-report-plan-v1",participant=participant,
         analysis_date=str(analysis_date or os.environ.get("COPS_REPORT_ANALYSIS_DATE") or date.today().isoformat()),project_root=str(project),output_dir=str(output),cache_dir=str(cache),mirror_dir=str(mirror) if mirror is not None else None,
-        sessions=sessions,n_sessions=1,n_recordings=len(sessions),session_date=selected_day,
-        day_groups=[dict(session_date=selected_day,n_recordings=len(sessions),n_main_trials=expected_trials,
-            recording_ids=[s["recording_id"] for s in sessions])],
+        sessions=sessions,recordings=recordings,n_sessions=1,n_recordings=len(recordings),n_contributing_recordings=len(sessions),
+        session_date=selected_day,selection_summary=selection_summary,
+        main_selection_policy="QC inventories all main attempts; SM3/CCG pool only completed, scored, two-target main trials. One-target and aborted/unscored attempts remain QC-only. Recordings without eligible trials remain in recording inventory.",
+        day_groups=[dict(session_date=selected_day,n_recordings=len(recordings),n_contributing_recordings=len(sessions),n_main_trials=expected_trials,
+            recording_ids=[s["recording_id"] for s in recordings],contributing_recording_ids=[s["recording_id"] for s in sessions])],
         grouping_policy="Same participant and same recording date are one session with independent recording/trial sequences; no transitions cross boundaries.",
         excluded_files=inventory,scientific_settings=settings,
         sm3=dict(root=str(fit.parent),source_file=str(source),input_file=str(input_file),fit_dir=str(fit),ccg_dir=str(ccg),
-            figures_dir=str(figures),mapping_file=str(mapping) if mapping else None),
+            figures_dir=str(figures),mapping_file=str(mapping) if mapping else None,all_trial_fit_dir=str(fit/"all_trials")),
         behavior=dict(directory=str(behavior),metadata_file=str(behavior/"behavior_metadata.json")),
         steps=steps,cache_rejections=index.rejections,
         raw_policy="Read-only originals; no participant free text copied; original trial/calibration boundaries preserved.")
@@ -662,7 +797,7 @@ def prepare_plan(participant,project_root=None,output_dir=None,cache_dir=None,*,
     notebook_hash=sha256(notebook)
     active_matlab={str(path.relative_to(ROOT)):sha256(path) for folder in (ROOT,ROOT/"helpers",ROOT/"human")
         for path in sorted(folder.glob("*.m"))}
-    fingerprint=_fingerprint(dict(raw=raw_hashes,science=settings,behavior_code=behavior_sources,
+    fingerprint=_fingerprint(dict(raw=[s["raw_sha256"] for s in recordings],science=settings,behavior_code=behavior_sources,
         active_matlab=active_matlab,layout=layout,notebook_sha256=notebook_hash,analysis_date=bundle["analysis_date"]))
     version=fingerprint[:20]
     bundle["report_fingerprint"]=fingerprint
@@ -834,6 +969,7 @@ def _execute(plan,python_executable,matlab_executable):
     python=_python(python_executable);cache=Path(plan["cache_dir"])
     for number,step in enumerate(plan["steps"],1):
         if step["action"]=="reuse":continue
+        if step.get("blocked_reason"):raise RuntimeError(step["blocked_reason"])
         folder=Path(step["directory"]);folder.mkdir(parents=True,exist_ok=True)
         stage=step["stage"];log=cache/"logs"/f"{number:02d}_{stage}.log"
         statement=None
@@ -847,7 +983,8 @@ def _execute(plan,python_executable,matlab_executable):
         elif stage in ("session_input","model_input"):
             statement=f"export_human_sm3_inputs({_matlab_quote(step['raw_file'])},{_matlab_quote(folder)});"
         elif stage=="ccg":
-            statement=f"export_human_sm3_ccg({_matlab_quote(step['source_file'])},{_matlab_quote(step['prediction_file'])},{_matlab_quote(folder)});"
+            local_input=step.get("input_file") or plan["sm3"]["input_file"]
+            statement=f"export_human_sm3_ccg({_matlab_quote(step['source_file'])},{_matlab_quote(step['prediction_file'])},{_matlab_quote(folder)},{_matlab_quote(local_input)});"
         elif stage=="behavior":
             statement=f"export_human_behavior({_matlab_quote(step['source_file'])},{_matlab_quote(step['prediction_file'])},{_matlab_quote(folder)},{_matlab_quote(plan['sm3']['input_file'])});"
         if statement:
@@ -858,8 +995,12 @@ def _execute(plan,python_executable,matlab_executable):
             _run([python,ROOT/"human/build_human_timing_report.py",step["raw_file"],folder],log)
         elif stage=="fit":
             plan["pooled_input_parity"]=validate_pooled_inputs(plan["sessions"],step["input_file"])
-            folds=folder/"planned_folds.csv"
-            if step["session_balanced"]:
+            resume=step["action"]=="complete_all_trial"
+            frozen={str(p.relative_to(folder)):(sha256(p),p.stat().st_mtime_ns) for p in folder.iterdir() if p.is_file()} if resume else None
+            folds=folder/("folds.csv" if resume else "planned_folds.csv")
+            if resume:
+                validate_fit_convergence(folder)
+            elif step["session_balanced"]:
                 _run([python,ROOT/"human/prepare_human_pooled_folds.py","--input",step["input_file"],"--mapping",step["mapping_file"],
                     "--output",folds,"--n-folds",str(step["n_folds"]),"--seed",str(step["seed"])],log)
             else:
@@ -868,11 +1009,14 @@ def _execute(plan,python_executable,matlab_executable):
                     visibility=np.atleast_1d(m["targetVisibility"]),source_rows=np.arange(step["expected_trials"]))
                 _module("fit_human_sm3").assign_folds(data,step["n_folds"],step["seed"]).to_csv(folds,index=False,float_format="%.17g")
             command=[python,ROOT/"human/fit_human_sm3.py","--input",step["input_file"],"--raw-source",step["source_file"],
-                "--output",folder,"--folds",folds]
+                "--output",folder,"--folds",folds,"--all-trial-fit"]
             for key,flag in (("expected_trials","--expected-trials"),("expected_conditions","--expected-conditions"),
                 ("n_folds","--n-folds"),("seed","--seed"),("cycles","--cycles"),("maxiter","--maxiter"),("starts","--starts"),("jobs","--jobs")):
                 command.extend([flag,str(step[key])])
             _run(command,log)
+            if resume:
+                after={str(p.relative_to(folder)):(sha256(p),p.stat().st_mtime_ns) for p in folder.iterdir() if p.is_file()}
+                if frozen!=after:raise RuntimeError("Appending the all-trial estimate changed frozen CV files; stop and review")
         elif stage=="figures":
             labels=" + ".join(s["session_id"] for s in plan["sessions"])
             _run([python,ROOT/"human/build_human_sm3_plots.py","--input",step["ccg_dir"],"--fit",step["fit_dir"],
@@ -884,16 +1028,21 @@ def _execute(plan,python_executable,matlab_executable):
                 step["identity"]["input_sha256"]=sha256(step["input_file"])
                 step["identity"]["source_sha256"]=sha256(step["source_file"])
                 validate_fit_convergence(folder)
+                validate_all_trial_fit(folder/"all_trials",folder)
             if stage=="ccg":step["identity"]["sidecar_sha256"]=sha256(step["prediction_file"])
             if stage=="behavior":
                 step["identity"].update(source_sha256=sha256(step["source_file"]),
                     input_sha256=sha256(plan["sm3"]["input_file"]),sidecar_sha256=sha256(step["prediction_file"]))
-        _stage_manifest(folder,stage,step["identity"])
+        if stage=="fit" and step["action"]=="complete_all_trial":
+            _stage_manifest(folder/"all_trials","all_trial_fit",step["identity"])
+        else:
+            _stage_manifest(folder,stage,step["identity"])
 
 
 def generate_report(participant,project_root=None,output_dir=None,*,cache_dir=None,mirror_dir=None,analysis_date=None,
                     python_executable=None,pdf_python=None,matlab_executable=None,dry_run=False,
-                    session_files=None,session_date=None,pool_sessions=True,seed=SEED,n_folds=3,cycles=128,maxiter=160,starts=3,jobs=3):
+                    session_files=None,session_date=None,pool_sessions=True,seed=SEED,n_folds=5,
+                    allow_sparse_heldout=True,cycles=128,maxiter=160,starts=3,jobs=3):
     """Return a PDF Path, or {ISO_date: Path} for independent daily reports.
 
     Defaults: COPS_PROJECT_ROOT (or discovered project),
@@ -909,14 +1058,13 @@ def generate_report(participant,project_root=None,output_dir=None,*,cache_dir=No
     ~/Documents/cops-results/human/reports (COPS_REPORT_MIRROR_DIR overrides;
     mirror_dir=False disables). Existing versions are never overwritten.
 
-    Relocated frozen sidecars retain their historical input path. Reusing an
-    existing validated CCG is portable; rebuilding a missing CCG still needs
-    that historical path to resolve. This corner stops explicitly instead of
-    modifying the sidecar or triggering an unnecessary fit.
+    Recorded absolute paths remain provenance. Rebuilding state CCGs or
+    behavior passes the local input export explicitly; exporters require its
+    SHA to match the frozen sidecar. Sidecars and fitted models are unchanged.
     """
     plan=prepare_plan(participant,project_root,output_dir,cache_dir,mirror_dir=mirror_dir,analysis_date=analysis_date,
         session_files=session_files,pool_sessions=pool_sessions,seed=seed,n_folds=n_folds,
-        session_date=session_date,cycles=cycles,maxiter=maxiter,starts=starts,jobs=jobs)
+        session_date=session_date,allow_sparse_heldout=allow_sparse_heldout,cycles=cycles,maxiter=maxiter,starts=starts,jobs=jobs)
     if dry_run:return plan
     if "day_reports" in plan:
         return {day:_generate_single(subplan,python_executable,pdf_python,matlab_executable)
@@ -946,6 +1094,7 @@ def _generate_single(plan,python_executable,pdf_python,matlab_executable):
     _atomic(plan_path,_json(plan))
     _execute(plan,python_executable,matlab_executable)
     plan["fit_convergence_validation"]=validate_fit_convergence(plan["sm3"]["fit_dir"])
+    plan["all_trial_fit_convergence_validation"]=validate_all_trial_fit(plan["sm3"]["all_trial_fit_dir"],plan["sm3"]["fit_dir"])
     plan["pooled_input_parity"]=validate_pooled_inputs(plan["sessions"],plan["sm3"]["input_file"])
     # Resolve hashes after computing dependencies; the same final plan is the
     # renderer contract and review/provenance record.

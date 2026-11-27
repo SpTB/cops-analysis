@@ -21,7 +21,7 @@ if ~isfolder(outputDir), mkdir(outputDir); end
 analysisRoot = fileparts(fileparts(mfilename('fullpath')));
 originalPath = path;
 restorePath = onCleanup(@() path(originalPath)); %#ok<NASGU>
-addpath(analysisRoot, fullfile(analysisRoot, 'helpers'), '-begin');
+addpath(analysisRoot, fullfile(analysisRoot, 'helpers'), fullfile(analysisRoot, 'human'), '-begin');
 loaded = load(inputFile, 'ex');
 assert(isfield(loaded, 'ex') && isfield(loaded.ex, 'Trials'), ...
     'Input must contain ex.Trials.');
@@ -44,8 +44,11 @@ for i = 1:nTrials
     [trialRows{i}, rawPixelErrors(i)] = localTrialRow(analysisEx, i);
 end
 trials = struct2table(vertcat(trialRows{:}));
-selected = trials.runPhase == "main" & trials.completed & trials.scored;
+[selectedIds, selectionAudit] = select_human_sm3_trials(ex);
+selected = false(nTrials, 1); selected(selectedIds) = true;
 trials.selectedForCCG = selected;
+trials.selectedForSm3 = selected;
+trials.modelExclusionReason = selectionAudit.exclusionReason;
 assert(any(selected), 'No completed and scored main trials were found.');
 % Existing ccg preprocessing obtains its filter rate from inferFs (ADC rate).
 % Validate that this is also the native tracker rate for this actual dataset;
@@ -145,6 +148,7 @@ for v = 1:numel(variantNames)
         assert(isequal(double(group.trials(:)'), ids), 'Axis/vector trial IDs differ.');
         nLag = numel(lag);
         nRows = numel(ids);
+        group = align_human_ccg_axes(group, nRows, lag);
         curveTables{end+1, 1} = table( ...
             repmat(variantNames(v), nLag, 1), repmat(g, nLag, 1), ...
             repmat(groups.groupLabel(g), nLag, 1), ...
@@ -157,7 +161,7 @@ for v = 1:numel(variantNames)
             'nTrialsAtLag','support2D','nChunks2D'}); %#ok<AGROW>
         trialTables{end+1, 1} = table( ...
             repmat(variantNames(v), nRows*nLag, 1), repmat(g, nRows*nLag, 1), ...
-            repelem(ids(:), nLag), repmat(lag, nRows, 1), ...
+            reshape(repelem(ids(:), nLag), [], 1), repmat(lag, nRows, 1), ...
             reshape(group.ccg2D.', [], 1), reshape(group.ccgX.', [], 1), ...
             reshape(group.ccgY.', [], 1), ...
             'VariableNames', {'variant','groupIndex','trialIndex','lagSec','ccg2D','ccgX','ccgY'}); %#ok<AGROW>
@@ -214,6 +218,11 @@ report.sessionSourcePath = inputFile;
 report.rawSourceSha256 = localHash(inputFile);
 report.nSavedTrials = height(trials);
 report.nCompletedMainTrials = nnz(selected);
+report.nMainAttempts = nnz(trials.runPhase == "main");
+report.nCompletedMainAttempts = nnz(trials.runPhase == "main" & trials.completed & trials.scored);
+report.nCompletedOneTargetMainTrials = nnz(trials.runPhase == "main" & trials.completed & trials.scored & trials.targetNum == 1);
+report.nIncompleteMainAttempts = nnz(trials.runPhase == "main" & (~trials.completed | ~trials.scored));
+report.modelSelectionPolicy = 'Completed and scored two-target main trials; one-target trials and incomplete attempts remain in the QC trial table.';
 report.phaseCounts = localCounts(trials.runPhase);
 report.conditionGroups = table2struct(groups);
 report.coherenceValues = unique(trials.coherence(selected))';
@@ -267,7 +276,7 @@ report.targetSelection = ['Closest is chosen once per trial from mean gaze dista
     'after standard CCG preprocessing; it is a selection-conditioned geometric proxy, ', ...
     'not an inferred tracking state. Fixed target1/target2 are canonical initially-left/', ...
     'initially-right targets, not necessarily saved target indices.'];
-report.preprocessing = ['All completed scored main trials; GO time only; existing ', ...
+report.preprocessing = ['Completed scored two-target main trials; GO time only; existing ', ...
     'rectangular texture mask; finite gaps retained; no saccade/boundary/amplitude ', ...
     'exclusions; 2-Hz zero-phase Butterworth gaze filter (and unfiltered proxy ', ...
     'sensitivity); first gaze sample per displayed target step; chunks below 0.1s ', ...
@@ -342,9 +351,18 @@ if isfield(E, 'source') && strcmp(E.source, 'eyelink')
     if ~corrected
         rawX = mean(double(E.v([1 4], 1:n)), 1, 'omitnan')';
         rawY = mean(double(E.v([2 5], 1:n)), 1, 'omitnan')';
-        pixelError = max(abs([x(:)-rawX; y(:)-rawY]), [], 'omitnan');
-        assert(pixelError < 1e-6, 'export_human_session_qc:NativeMismatch', ...
-            'Native pixels changed unexpectedly; check the native reconstruction implementation.');
+        assert(isequal(isfinite(x(:)), isfinite(rawX)) && ...
+            isequal(isfinite(y(:)), isfinite(rawY)), ...
+            'export_human_session_qc:NativeMissingness', ...
+            'Native missingness changed unexpectedly in original trial %d.', id);
+        errors = abs([x(:)-rawX; y(:)-rawY]); errors = errors(isfinite(errors));
+        % Aborted attempts can contain only missing tracker values. Their
+        % reconstruction error is undefined, not evidence of changed pixels.
+        if ~isempty(errors)
+            pixelError = max(errors);
+            assert(pixelError < 1e-6, 'export_human_session_qc:NativeMismatch', ...
+                'Native pixels changed in original trial %d (max error %g px).', id, pixelError);
+        end
     end
 end
 end
@@ -399,7 +417,10 @@ sources = struct('file', inputFile, 'sha256', localHash(inputFile), 'eyeCal', ex
 for i = 1:numel(files)
     file = char(java.io.File(char(files{i})).getCanonicalPath());
     assert(isfile(file), 'Companion EyeCal file is absent: %s', file);
-    loaded = load(file, 'ex', 'eyeCal');
+    info = whos('-file', file);
+    variables = intersect({'ex','eyeCal'}, {info.name});
+    assert(~isempty(variables), 'No calibration variable in %s.', file);
+    loaded = load(file, variables{:});
     if isfield(loaded, 'ex') && isfield(loaded.ex, 'eyeCal'), calibration = loaded.ex.eyeCal;
     elseif isfield(loaded, 'eyeCal'), calibration = loaded.eyeCal;
     else, error('export_human_session_qc:CalibrationSchema', 'No eyeCal in %s.', file); end
@@ -503,7 +524,8 @@ for i = 1:numel(raw)
     files(end+1, 1) = struct('role', 'raw_input', 'path', file, ...
         'bytes', raw(i).bytes, 'sha256', localHash(file)); %#ok<AGROW>
 end
-code = {'human/export_human_session_qc.m','ccg.m','plotCCG2.m', ...
+code = {'human/export_human_session_qc.m','human/select_human_sm3_trials.m', ...
+    'human/align_human_ccg_axes.m','ccg.m','plotCCG2.m', ...
     'helpers/reconstructEyePx.m','helpers/mapTargetsByStep.m', ...
     'helpers/computeStepIndices.m','helpers/preprocessGazeForCcgCoPs.m','helpers/px2deg.m', ...
     'helpers/inferFs.m','helpers/refGroupTrialGroupsCoPs.m'};
