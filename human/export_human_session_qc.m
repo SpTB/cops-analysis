@@ -88,9 +88,9 @@ for bg = backgrounds(:)'
         ids = find(selected & trials.background == bg & trials.visibility == visibility)';
         trialGroups{groupNumber, 1} = ids; %#ok<AGROW>
         if bg == -1
-            label = sprintf('No background | visibility %.1f', visibility);
+            label = sprintf('No background | visibility %g', visibility);
         else
-            label = sprintf('Background %g | visibility %.1f', bg, visibility);
+            label = sprintf('Background %g | visibility %g', bg, visibility);
         end
         groupRows{groupNumber, 1} = struct('groupIndex', groupNumber, ...
             'groupLabel', string(label), 'background', bg, 'visibility', visibility, ...

@@ -180,7 +180,7 @@ def _native_gaze_page(recording, qc, mapping, figure_dir, recording_index=1):
                 ax.plot(data.timeFromGoSec, data[f"gaze{axis}deg"], color="#273b42", label="Native gaze", linewidth=.75, alpha=.9)
                 style(ax, "Time from GO (s)" if row == 1 else None, f"{axis} position (deg)")
                 ax.set_xlim(0, 6)
-            axes[0, column].set_title(f"Source trial {int(original)} | visibility {data.visibility.iloc[0]:.1f}", loc="left")
+            axes[0, column].set_title(f"Source trial {int(original)} | visibility {data.visibility.iloc[0]:g}", loc="left")
         handles, labels = axes[0, 0].get_legend_handles_labels()
         fig.legend(handles, labels, ncol=3, fontsize=8, loc="upper center",
                    bbox_to_anchor=(.5, 0))
@@ -270,8 +270,8 @@ def _session_lines(ax, trials):
 
 
 def _qc_figures(trials, groups, qc, out, identity):
-    labels = ["Clear" if r.background == -1 else f"{r.visibility:.1f}" for r in groups.itertuples()]
-    colors = ["#263c49" if r.background == -1 else COLORS.get(round(r.visibility, 1), GRAY) for r in groups.itertuples()]
+    labels = ["Clear" if r.background == -1 else f"{r.visibility:g}" for r in groups.itertuples()]
+    colors = ["#263c49" if r.background == -1 else COLORS.get(round(r.visibility, 6), GRAY) for r in groups.itertuples()]
     fig, axes = plt.subplots(2, 2, figsize=(11.2, 6.7), layout="constrained")
     axes[0, 0].bar(np.arange(len(groups)), groups.nTrialsRequested, color=colors, width=.64)
     axes[0, 0].set_xticks(np.arange(len(groups)), labels)
@@ -675,7 +675,7 @@ def _fit_pages(sm3, output, relative):
     values = np.asarray([[parameters[(parameters.fold == fold) & (parameters.backgroundNoiseLvl == bg) & (parameters.targetVisibility == vis)].test_nll_per_obs.iloc[0]
                           for fold in sorted(parameters.fold.unique())] for bg, vis in keys])
     im = axes[1].imshow(values, aspect="auto", cmap="viridis")
-    axes[1].set_yticks(range(len(keys)), ["Clear" if bg == -1 else f"Visibility {vis:.1f}" for bg, vis in keys])
+    axes[1].set_yticks(range(len(keys)), ["Clear" if bg == -1 else f"Visibility {vis:g}" for bg, vis in keys])
     axes[1].set_xticks(range(values.shape[1]), [str(v) for v in sorted(parameters.fold.unique())]); axes[1].set_xlabel("Held-out fold")
     for y, x in np.ndindex(values.shape):
             color = GRAY if not np.isfinite(values[y, x]) else (INK if im.norm(values[y, x]) > .65 else "white")
@@ -683,7 +683,7 @@ def _fit_pages(sm3, output, relative):
     axes[1].set_title("B   Held-out NLL by condition", loc="left"); fig.colorbar(im, ax=axes[1], label="NLL / observation")
     save(fig, output, "sm3_fit_convergence")
     fig, axes = plt.subplots(2, 2, figsize=(11.2, 6.0), layout="constrained")
-    labels = ["Clear" if bg == -1 else f"{vis:.1f}" for bg, vis in keys]
+    labels = ["Clear" if bg == -1 else f"{vis:g}" for bg, vis in keys]
     ordered = [final_parameters[(final_parameters.backgroundNoiseLvl == bg) & (final_parameters.targetVisibility == vis)].iloc[0] for bg, vis in keys]
     for ax, field, title, ylabel in zip(axes.flat,
         ["sensory_sd_zero_speed", "p_switch", "acquisition_rate_per_s", "loss_rate_per_s"],

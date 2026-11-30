@@ -53,8 +53,8 @@ for bg = backgrounds(:)'
         groupNumber = groupNumber + 1;
         selected = ids(background(ids) == bg & visibility(ids) == vis);
         trialGroups{groupNumber, 1} = selected; %#ok<AGROW>
-        if bg == -1, label = sprintf('No background | visibility %.1f', vis);
-        else, label = sprintf('Background %g | visibility %.1f', bg, vis); end
+        if bg == -1, label = sprintf('No background | visibility %g', vis);
+        else, label = sprintf('Background %g | visibility %g', bg, vis); end
         groupRows{groupNumber, 1} = struct('groupIndex', groupNumber, ...
             'groupLabel', string(label), 'background', bg, 'visibility', vis, ...
             'nTrialsRequested', numel(selected)); %#ok<AGROW>

@@ -19,7 +19,7 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.ticker import PercentFormatter
 
-COLORS={0.6:'#315b9c',0.7:'#13818a',0.8:'#559447',0.9:'#d39520',1.0:'#ba4e4b'}
+COLORS={0.6:'#315b9c',0.7:'#13818a',0.8:'#559447',0.85:'#7f63a3',0.9:'#d39520',0.95:'#d0743b',1.0:'#ba4e4b'}
 INK='#19384c';GRAY='#61727e';GRID='#dbe3e6'
 plt.rcParams.update({'font.family':'DejaVu Sans','font.size':9.5,'axes.labelcolor':INK,'text.color':INK,'axes.edgecolor':GRID,'axes.spines.top':False,'axes.spines.right':False,'axes.titlesize':11,'axes.titleweight':'semibold','axes.titlepad':10,'legend.frameon':False,'figure.facecolor':'white','savefig.facecolor':'white','svg.fonttype':'none'})
 
@@ -60,9 +60,9 @@ def main():
     ordered=groups.sort_values(['background','visibility'],ascending=[False,True])
     def group_style(row):
         ref=float(row.background)==-1
-        color='#263c49' if ref else COLORS.get(round(float(row.visibility),1),'#61727e')
+        color='#263c49' if ref else COLORS.get(round(float(row.visibility),6),'#61727e')
         n=int(row.nTrialsRequested);contrib=int(np.isfinite(matrices[('closest_2hz',int(row.groupIndex))].to_numpy(float)).any(axis=1).sum())
-        label=f'No background (n={contrib})' if ref else f'{row.visibility:.1f} (n={contrib})'
+        label=f'No background (n={contrib})' if ref else f'{row.visibility:g} (n={contrib})'
         if contrib!=n:label+=f' / {n} requested'
         return color,'--' if ref else '-',label
     def ccg_panel(ax,variant,title,bands=True,legend=False):
@@ -89,7 +89,7 @@ def main():
     save(fig,root,'ccg_fixed_target_controls')
     # Overview: all performance panels use only completed main trials.
     fig,axes=plt.subplots(2,2,figsize=(11.2,6.7),layout='constrained')
-    labels=[('Clear' if r.background==-1 else f'{r.visibility:.1f}') for r in ordered.itertuples()]
+    labels=[('Clear' if r.background==-1 else f'{r.visibility:g}') for r in ordered.itertuples()]
     colors=[group_style(r)[0] for r in ordered.itertuples()]
     axes[0,0].bar(np.arange(len(ordered)),ordered.nTrialsRequested,color=colors,width=.64)
     axes[0,0].set_xticks(np.arange(len(ordered)),labels);style(axes[0,0],'Target visibility; Clear = no background','Main trials');axes[0,0].set_title('A   Condition coverage',loc='left')
@@ -133,7 +133,7 @@ def main():
             ax.plot(data.timeFromGoSec,(data[f'target2{axis}px']-center)*dpp,color='#c86a46',label='Saved target 2',linewidth=1)
             ax.plot(data.timeFromGoSec,data[f'gaze{axis}deg'],color='#273b42',label='Native gaze',linewidth=.75,alpha=.9)
             style(ax,'Time from GO (s)' if i==1 else None,f'{axis} position (deg)');ax.set_xlim(0,6)
-        axes[0,j].set_title(f'Trial {int(trial)} | visibility {data.visibility.iloc[0]:.1f}',loc='left')
+        axes[0,j].set_title(f'Trial {int(trial)} | visibility {data.visibility.iloc[0]:g}',loc='left')
     axes[0,0].legend(ncol=3,fontsize=7.8,loc='upper left');fig.suptitle('Raw native gaze and frame-mapped targets | first 6 seconds',fontsize=14,fontweight='semibold');save(fig,root,'representative_gaze')
     timing_path=args.timing_summary or (root/'timing_summary.json')
     timing=json.loads(timing_path.read_text(encoding='utf-8-sig')) if timing_path.is_file() else None

@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 
 
-COLORS = {0.6: "#315b9c", 0.7: "#13818a", 0.8: "#559447", 0.9: "#d39520", 1.0: "#ba4e4b"}
+COLORS = {0.6: "#315b9c", 0.7: "#13818a", 0.8: "#559447", 0.85: "#7f63a3", 0.9: "#d39520", 0.95: "#d0743b", 1.0: "#ba4e4b"}
 INK, GRAY, GRID = "#19384c", "#61727e", "#dbe3e6"
 STATE_COLORS = ("#3678ad", "#c86a46", "#a8b5bd")
 VARIANTS = ("sm3_filtered", "sm3_smoothed")
@@ -225,8 +225,8 @@ def validate_occupancy(occupancy, groups, folds):
 
 def group_style(group):
     clear = np.isclose(float(group.background), -1)
-    color = "#263c49" if clear else COLORS.get(round(float(group.visibility), 1), GRAY)
-    label = f"No background, {group.visibility:.1f}" if clear else f"{group.visibility:.1f}"
+    color = "#263c49" if clear else COLORS.get(round(float(group.visibility), 6), GRAY)
+    label = f"No background, {group.visibility:g}" if clear else f"{group.visibility:g}"
     return color, "--" if clear else "-", label
 
 
@@ -306,7 +306,7 @@ def plot_ccg(bootstrap, groups, checks, output, session_label=""):
 def plot_occupancy(summary, occupancy, groups, output, session_label=""):
     fig, axes = plt.subplots(2, 2, figsize=(11.2, 7.2), layout="constrained")
     x = np.arange(len(groups))
-    labels = ["Clear" if np.isclose(row.background, -1) else f"{row.visibility:.1f}"
+    labels = ["Clear" if np.isclose(row.background, -1) else f"{row.visibility:g}"
               for row in groups.itertuples(index=False)]
     for column, estimate in enumerate(("filtered", "smoothed")):
         rows = summary[summary.estimate == estimate].set_index("groupIndex").loc[groups.groupIndex]
@@ -383,7 +383,7 @@ def plot_representatives(representative, output, session_label=""):
         style(posterior, "Time from GO (s)", "Held-out filtered probability")
         posterior.set_xlim(0, 6)
         vis = float(data[data.trialIndex == trial].visibility.iloc[0])
-        axes[0, column].set_title(f"Trial {int(trial)} | visibility {vis:.1f}", loc="left")
+        axes[0, column].set_title(f"Trial {int(trial)} | visibility {vis:g}", loc="left")
     axes[0, 0].legend(ncol=3, fontsize=7.1, loc="upper left")
     axes[2, 0].legend(ncol=3, fontsize=7.1, loc="upper left")
     fig.suptitle(figure_title("Representative held-out SM3 probabilities and prepared gaze", session_label), fontsize=14, fontweight="semibold")
