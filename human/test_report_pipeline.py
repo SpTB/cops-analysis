@@ -78,6 +78,16 @@ def seal_all_trial(folder):
 
 
 class PipelineTests(unittest.TestCase):
+    def test_single_and_pooled_matlab_behavior_sources_use_the_same_hash_guard(self):
+        first=dict(path="recording.mat",sha256="frozen-source")
+        for sources in (first,[first],[first,dict(path="companion.mat",sha256="other")]):
+            pipeline._validate_behavior_source(dict(sources=sources),"frozen-source")
+            with self.assertRaisesRegex(ValueError,"Behavior source differs"):
+                pipeline._validate_behavior_source(dict(sources=sources),"changed-source")
+        for metadata in ({},dict(sources=[]),dict(sources=dict(path="missing-hash.mat"))):
+            with self.assertRaisesRegex(ValueError,"Behavior source differs"):
+                pipeline._validate_behavior_source(metadata,"frozen-source")
+
     def test_atomic_directory_rename_retries_one_transient_permission_error(self):
         with TemporaryDirectory() as d:
             plan=rendered_fixture(d);source=Path(plan["report_version_dir"]);target=Path(plan["mirror_version_dir"])

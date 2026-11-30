@@ -166,6 +166,14 @@ def _records(value):
     return [record for record in np.atleast_1d(value).ravel().tolist() if isinstance(record,dict)]
 
 
+def _validate_behavior_source(metadata, expected_sha256):
+    # MATLAB JSON encodes a single struct as an object and multiple structs
+    # as an array. Both represent the same ordered source-provenance schema.
+    sources = _records(metadata.get("sources", []))
+    if not sources or sources[0].get("sha256") != expected_sha256:
+        raise ValueError("Behavior source differs")
+
+
 def _semantic_digest(value):
     """Value/shape hash ignoring MATLAB numeric storage classes and field order."""
     digest = hashlib.sha256()
@@ -777,8 +785,7 @@ def prepare_plan(participant,project_root=None,output_dir=None,cache_dir=None,*,
         if not j.get("heldOut") or j.get("estimate")!="filtered":raise ValueError("Behavior state definition differs")
         if j.get("predictionSha256")!=sidecar_hash or j.get("inputSha256")!=input_hash:
             raise ValueError("Behavior predictions/inputs differ")
-        if not j.get("sources") or j["sources"][0]["sha256"]!=source_hash:
-            raise ValueError("Behavior source differs")
+        _validate_behavior_source(j,source_hash)
         if j.get("fitConfigSha256")!=index.hash(fit/"fit_config.json"):
             raise ValueError("Behavior fit configuration differs")
         index.code(j["code"])
