@@ -180,5 +180,22 @@ class StandardReportDataTests(unittest.TestCase):
                 _calibration_vectors(epoch, validation)
 
 
+    def test_matching_missing_eye_validation_is_preserved(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path=Path(temp)/"cal.mat"
+            errors=np.array([[.3,.4],[np.nan,np.nan]])
+            summary=dict(targetDeg=np.array([0.,0.]),gazeDeg=errors,errorDeg=errors,
+                         radialErrorDeg=np.array([.5,np.nan]),nSamples=np.array([20,0]))
+            savemat(path,{"ex":{"eyeCal":{"validation":{"summary":summary}}}})
+            epoch=dict(calibrationFile=str(path),sourceSha256=_sha(path),epochId=1,sessionId="a")
+            validation=pd.DataFrame([dict(presentationIndex=1,targetXdeg=0.,targetYdeg=0.,
+                                         rightRadialErrorDeg=.5,leftRadialErrorDeg=np.nan)])
+            result=_calibration_vectors(epoch,validation)
+            self.assertTrue(np.isnan(result.loc[result.eye.eq("left"),"radialErrorDeg"]).all())
+            self.assertEqual(result.loc[result.eye.eq("left"),"nSamples"].iloc[0],0)
+            validation.loc[0,"leftRadialErrorDeg"]=.2
+            with self.assertRaises(ValueError):_calibration_vectors(epoch,validation)
+
+
 if __name__ == "__main__":
     unittest.main()

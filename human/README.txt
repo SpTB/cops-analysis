@@ -4,6 +4,11 @@ Human session QC and vector CCG
 Standard participant report and notebook
 ---------------------------------------
 
+New Windows PC: follow human/setup_new_pc.pdf (editable instructions in
+human/SETUP_NEW_PC.txt). Install the report-specific Python dependencies with:
+
+  python -m pip install -r human/requirements-report.txt
+
 Open human/generate_report.ipynb from the cops-analysis repository, or use:
 
   from human.report_pipeline import generate_report
@@ -22,6 +27,10 @@ recursively outside that folder. Practice, EDF companions and logs are excluded.
 All same-day recordings contribute eligible trials to one pooled analysis.
 Aborted attempts, one-target trials and recordings with no eligible two-target
 trials are counted explicitly in the inventory; they are excluded from SM3.
+Completed native EyeLink trials with no saved gaze stream also remain in QC
+and points summaries, while the unobserved two-target trials are excluded from
+SM3/CCG. No reward threshold is used to choose the model trials. Accuracy and
+points trends retain their separate finite-outcome trial counts.
 
 New reports use five-fold whole-trial CV plus a separate final all-trial fit.
 The main parameter page shows the final all-trial estimates; CV fold variation
@@ -57,11 +66,23 @@ or report-statistics changes do not refit SM3. Missing stages run the existing
 MATLAB exporters and authentic CPU/Numba SM3 workflow; a fresh fit can take time.
 No acquisition/legacy files or raw MAT/EDF recordings are changed.
 
-The report order is coverage, clock quality, two SM3 fit/parameter pages,
+The report order is coverage, clock quality, points earned by condition,
+visibility-adjusted trial-number trends, two SM3 fit/parameter pages,
 held-out tracking/non-tracking time and switching summaries, SM3-based CCG, illustrative native gaze, reward-nearer selection, tracking-state
 gaze bias, validation details for each calibration epoch, and methods. Motion
 coherence and target visibility are labeled separately; these pilot recordings
 vary target visibility while saved motion coherence is 1.
+
+Performance summaries use the frozen QC trial table and do not refit SM3.
+Average fractional points are shown per background/target-count/visibility/
+coherence condition, with trial counts and 95% whole-trial bootstrap intervals.
+No-background one-target and two-target controls remain separate. Linear
+tracking-error and points trends use completed/scored noisy two-target trials,
+categorical recording/block/condition baselines and within-recording HAC
+standard errors (three adjacent analyzed-trial lags; lag 1/5/8 sensitivities).
+Main-trial number preserves intervening controls and resets per recording.
+Accuracy is native-gaze median distance to the nearest displayed target,
+independent of SM3 labels. These are within-participant descriptions.
 
 Selection uses held-out filtered strict-MAP tracking labels and separately
 detected target-entry events. Events enter exactly one zone from outside at

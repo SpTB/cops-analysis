@@ -1,0 +1,142 @@
+HUMAN REPORTS ON A NEW WINDOWS PC
+Setup guide | 1 December 2026 | Python 3.11 / MATLAB R2023a or newer
+
+1. Install the software
+Install Git for Windows and Git LFS, Python 3.11, and a licensed MATLAB
+installation with Signal Processing Toolbox. The report is an offline CPU
+workflow. The report-specific Python packages are installed in step 4.
+Use your organization's approved installers and sign into GitHub when prompted
+with an account that can access the two repositories.
+
+Official downloads:
+  https://git-scm.com/downloads/win
+  https://git-lfs.com/
+  https://www.python.org/downloads/windows/
+  https://www.mathworks.com/downloads/
+  https://www.mathworks.com/products/signal.html
+
+2. Clone the analysis and raw-data repositories
+Open PowerShell. The following example uses C:\CoPs as the working folder.
+
+  New-Item -ItemType Directory -Path C:\CoPs -Force
+  Set-Location C:\CoPs
+  git lfs install
+  git clone https://github.com/SpTB/cops-analysis.git
+  git clone https://github.com/SpTB/cops-data.git
+  git -C cops-data lfs pull
+
+For existing checkouts, use git pull --ff-only in each repository instead of
+cloning again, followed by git lfs pull in cops-data. Preserve local edits if
+Git reports that they conflict with an update.
+
+3. Verify that the raw recordings downloaded
+
+  py -3.11 C:\CoPs\cops-data\verify_data.py
+
+This checks the latest raw-data manifest against every file's size and SHA-256.
+The data repository contains t001, t002, t004, t005, t006 and t007, including
+calibration companions and received archives. The participant/date/experimental
+directory structure must remain intact. MAT files contain the native gaze used
+by this report; matching EyeCal MAT files supply calibration validation.
+
+===PAGE===
+4. Create a fresh Python environment
+Run these commands in PowerShell. Calling the environment's Python explicitly
+avoids PowerShell activation-policy changes.
+
+  Set-Location C:\CoPs\cops-analysis
+  py -3.11 -m venv .venv
+  .\.venv\Scripts\python.exe -m pip install --upgrade pip
+  .\.venv\Scripts\python.exe -m pip install -r human/requirements-report.txt
+
+The requirements file includes NumPy, SciPy, pandas, Matplotlib, joblib, Numba,
+threadpoolctl, h5py, psutil, ReportLab, Pillow, JupyterLab and ipykernel. Scientific package
+versions match the tested report environment. Recreate the environment on each
+computer rather than transferring an existing .venv folder.
+
+Quick import check:
+
+  .\.venv\Scripts\python.exe -c "import human.report_pipeline; print('Ready')"
+
+5. Run a report from PowerShell
+From C:\CoPs\cops-analysis, run the following command. The trailing backtick
+continues a PowerShell command on the next line; put no spaces after it.
+
+  .\.venv\Scripts\python.exe -m human.report_pipeline t006 `
+    --project-root ..\cops-data `
+    --output-dir ..\cops-results\human\reports `
+    --no-mirror
+
+Replace t006 with t005 or t007 for another participant. Append --dry-run to
+inspect the selected recordings, counts and reuse/compute plan without starting
+exports or model fitting; remove it when ready to generate the report.
+
+MATLAB is normally detected automatically on Windows. If detection fails, add:
+
+    --matlab-executable "C:\Program Files\MATLAB\R2023a\bin\matlab.exe"
+
+Replace R2023a with your installed release. A fresh analysis runs MATLAB exports,
+five-fold whole-trial cross-validation with multiple fitting starts, a separate
+all-trial parameter fit, and report rendering. Numba compilation and fitting
+can take time. No GPU is required.
+
+Outputs from this example:
+  C:\CoPs\cops-results\human\reports\t006_report.pdf
+  C:\CoPs\cops-results\human\reports\t006\<report-version>\
+  C:\CoPs\cops-results\human\reports\t006\_scientific_cache\
+
+The --no-mirror option writes only to the requested report root. Without that
+option, the pipeline also maintains its default Documents/cops-results mirror.
+
+===PAGE===
+6. Optional: use the notebook interface
+
+  .\.venv\Scripts\python.exe -m jupyterlab
+
+Open human/generate_report.ipynb in JupyterLab and select the Python environment
+created in step 4. Replace its participant and project paths as needed. For an
+explicit, portable configuration, a notebook cell can use:
+
+  from pathlib import Path
+  from human.report_pipeline import generate_report
+
+  report = generate_report(
+      't006',
+      project_root=Path(r'C:\CoPs\cops-data'),
+      output_dir=Path(r'C:\CoPs\cops-results\human\reports'),
+      mirror_dir=False,
+  )
+  print(report)
+
+7. Update the code and recordings later
+
+  git -C C:\CoPs\cops-analysis pull --ff-only
+  git -C C:\CoPs\cops-data pull --ff-only
+  git -C C:\CoPs\cops-data lfs pull
+  py -3.11 C:\CoPs\cops-data\verify_data.py
+
+After dependency changes, rerun the pip install command from step 4. Each report
+records scientific inputs and hashes, and preserves prior rendered versions.
+Run with explicit session_files in the Python API if same-day recordings have
+different task settings and must be fitted separately. Available t007 data
+currently contain one long run with targetRadiusDeg=2; t006 uses 1.614.
+
+8. Reuse fits or resolve setup problems
+- Code and raw data are in the two repositories. Generated reports, fitted
+  models, scientific caches and virtual environments are separate artifacts.
+- To reuse fits on another computer, transfer the complete scientific-cache
+  tree and pass its new location as cache_dir in the Python API, or --cache-dir
+  in the CLI. Preserve inputs, models, sidecars and manifests together. The
+  pipeline validates compatibility and recomputes missing/incompatible stages.
+- MATLAB is required for missing MATLAB export stages. A compatible complete
+  cache can reuse those exports. ReportLab and Pillow render PDFs in Python.
+- If verification finds small LFS pointer files instead of MAT/EDF contents,
+  rerun git lfs install and git -C C:\CoPs\cops-data lfs pull.
+- For import errors, confirm that commands and the notebook kernel use .venv.
+  For MATLAB errors, inspect the matching cache/logs stage log and confirm
+  MATLAB licensing and Signal Processing Toolbox availability.
+- Empty native-gaze trials remain in QC and recorded-points summaries, but are
+  excluded from SM3/CCG when there is no recorded stream. Missing calibration
+  values remain missing; a matching source/CSV missing value is not a mismatch.
+
+Reference: cops-analysis/human/README.txt documents model, QC and cache policies.

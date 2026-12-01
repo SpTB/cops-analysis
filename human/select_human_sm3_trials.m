@@ -19,6 +19,10 @@ for i = 1:n
         reason(i) = "incomplete or unscored main attempt";
     elseif targetNum(i) ~= 2
         reason(i) = "not a two-target trial";
+    elseif isfield(T, 'Eye') && isfield(T.Eye, 'source') && strcmp(T.Eye.source, 'eyelink') && ...
+            (~isfield(T.Eye, 'n') || T.Eye.n < 2 || ~isfield(T.Eye, 'v') || isempty(T.Eye.v) || ...
+             ~isfield(T.Eye, 't') || numel(T.Eye.t) < 2)
+        reason(i) = "no native gaze samples";
     end
 end
 selectedForSm3 = reason == "";

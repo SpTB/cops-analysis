@@ -225,6 +225,12 @@ def _recording_layout(path,participant_folder):
     return scope,"experimental" if "experimental" in folders else "legacy"
 
 
+def _no_native_gaze(trial):
+    eye=trial.get("Eye",{})
+    return (isinstance(eye,dict) and str(eye.get("source",""))=="eyelink" and
+        (float(eye.get("n",0))<2 or np.asarray(eye.get("v",[])).size==0 or np.asarray(eye.get("t",[])).size<2))
+
+
 def discover_sessions(participant, project_root, session_files=None):
     """Identify canonical recordings by contents; preserve source-index mapping.
 
@@ -269,11 +275,12 @@ def discover_sessions(participant, project_root, session_files=None):
         if not main:
             inventory.append(dict(file=str(path),action="excluded",reason="no main-phase trials")); continue
         completed=[(i,t) for i,t in main if bool(t.get("trialCompleted",False)) and bool(t.get("trialScored",False))]
-        eligible=[(i,t) for i,t in completed if int(t.get("target_num",0))==2]
+        eligible=[(i,t) for i,t in completed if int(t.get("target_num",0))==2 and not _no_native_gaze(t)]
         attempt_inventory=[]
         for i,t in main:
             complete=bool(t.get("trialCompleted",False));scored=bool(t.get("trialScored",False));targets=int(t.get("target_num",0))
             reason="" if complete and scored and targets==2 else ("aborted_or_unscored" if not(complete and scored) else "unsupported_target_number")
+            if not reason and _no_native_gaze(t):reason="no_native_gaze_samples"
             attempt_inventory.append(dict(original_trial_index=i,completed=complete,scored=scored,target_num=targets,
                 eligible_for_sm3=not bool(reason),exclusion_reason=reason,
                 background=float(t.get("background_noise_lvl",np.nan)),visibility=float(t.get("target_visibility",np.nan))))
@@ -314,6 +321,7 @@ def discover_sessions(participant, project_root, session_files=None):
             n_one_target_main=sum(int(t.get("target_num",0))==1 for _,t in completed),
             n_aborted_or_unscored_main=len(main)-len(completed),
             n_unsupported_target_main=sum(int(t.get("target_num",0))!=2 for _,t in completed),
+            n_unobserved_two_target_main=sum(int(t.get("target_num",0))==2 and _no_native_gaze(t) for _,t in completed),
             original_trial_indices=[i for i,_ in eligible],main_attempt_indices=[i for i,_ in main],
             main_trial_inventory=attempt_inventory,sm3_eligible=bool(eligible),
             sm3_exclusion_reason="" if eligible else "no completed/scored two-target main trials",calibration_files=epoch_files,
@@ -618,6 +626,7 @@ def prepare_plan(participant,project_root=None,output_dir=None,cache_dir=None,*,
         one_target_main=sum(s["n_one_target_main"] for s in recordings),
         aborted_or_unscored_main=sum(s["n_aborted_or_unscored_main"] for s in recordings),
         unsupported_target_main=sum(s["n_unsupported_target_main"] for s in recordings))
+    selection_summary["unobserved_two_target_main"]=sum(s.get("n_unobserved_two_target_main",0) for s in recordings)
     if len(sessions)>1 and not pool_sessions:
         raise ValueError("One report fits all selected compatible sessions jointly; use explicit session_files to select one session")
     roots=[*_participant_output_roots(project,participant),cache,output/participant]

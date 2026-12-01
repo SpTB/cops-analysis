@@ -220,6 +220,29 @@ class PipelineTests(unittest.TestCase):
             self.assertFalse((fit/"planned_folds.csv").exists())
             self.assertTrue((fit/"all_trials/pipeline_artifact_manifest.json").exists())
 
+    def test_empty_native_stream_is_counted_in_inventory_but_not_fitted(self):
+        with TemporaryDirectory() as d:
+            root=Path(d);folder=root/'data/human/t007';folder.mkdir(parents=True)
+            ex=session(n=3)
+            for trial in ex['Trials']:
+                trial['Eye']=dict(source='eyelink',n=2,v=np.ones((6,2)),t=np.array([1.,1.002]))
+            ex['Trials'][2]['Eye']=dict(source='eyelink',n=0,v=np.empty((6,0)),t=np.array([]))
+            source=folder/'t007_15.32.task.mat';savemat(source,dict(ex=ex));before=source.read_bytes()
+            records,_=pipeline.discover_sessions('t007',root)
+            record=records[0]
+            self.assertEqual(record['n_main_attempts'],3)
+            self.assertEqual(record['n_completed_main_attempts'],3)
+            self.assertEqual(record['n_main_trials'],2)
+            self.assertEqual(record['n_unobserved_two_target_main'],1)
+            self.assertEqual(record['original_trial_indices'],[1,2])
+            missing=record['main_trial_inventory'][2]
+            self.assertTrue(missing['completed'] and missing['scored'])
+            self.assertFalse(missing['eligible_for_sm3'])
+            self.assertEqual(missing['exclusion_reason'],'no_native_gaze_samples')
+            plan=pipeline.prepare_plan('t007',root,mirror_dir=False,n_folds=2)
+            self.assertEqual(plan['selection_summary']['unobserved_two_target_main'],1)
+            self.assertEqual(source.read_bytes(),before)
+
     def test_hierarchical_experimental_priority_and_qc_only_recording_inventory(self):
         with TemporaryDirectory() as d:
             root=Path(d);day=root/"data/human/t004/2026.11.25";(day/"experimental").mkdir(parents=True)

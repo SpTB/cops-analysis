@@ -1,0 +1,16 @@
+# Human report runtime, tested with CPython 3.11 on Windows.
+# This CPU workflow does not require the optional JAX/LQG modeling environment.
+numpy==2.4.6
+scipy==1.17.1
+pandas==3.0.3
+matplotlib==3.11.0
+joblib==1.5.3
+threadpoolctl==3.7.0
+numba==0.66.0
+h5py==3.16.0
+psutil==7.2.2
+Pillow==12.2.0
+reportlab==4.4.9
+# Notebook interface; the CLI also works without opening a notebook.
+jupyterlab>=4,<5
+ipykernel>=6,<8

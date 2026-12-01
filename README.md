@@ -93,15 +93,19 @@ VL2 bundle explicitly with --inputs when starting a NEW project.
 
 ## Human pilot recordings
 
-The native EyeLink reconstruction preserves calibrated pixels, per-trial
-corrections and tracker/PTB timestamps. The explicit-file pilot workflow in
-[human/README.txt](human/README.txt) produces QC tables, plotCCG2-based vector
-CCGs, trial bootstrap intervals and a PDF report. It checks native sampling
-and clock compatibility before reusing the established CCG preprocessing.
-Use that entry point for human files; the older animal-discovery APIs still
-select Kaki/Lychee. No HMM or learning fit is required for the pilot report.
-The same human README documents an optional three-state SM3 fit with whole-trial
-cross-validation and CCGs conditioned on inferred tracking states.
+For a new Windows PC, follow [the setup PDF](human/setup_new_pc.pdf) or the
+[editable instructions](human/SETUP_NEW_PC.txt). Install the CPU report runtime
+with `python -m pip install -r human/requirements-report.txt`.
+
+The standard entry point is `human/generate_report.ipynb` or
+`python -m human.report_pipeline PARTICIPANT --project-root PATH_TO_COPS_DATA`.
+The pipeline preserves original native EyeLink pixels and trial/calibration
+identities; it produces QC, points-by-condition summaries, visibility-adjusted
+trial trends, authentic five-fold held-out SM3 states, separate all-trial
+parameter estimates, state-conditioned CCGs and downstream behavioral summaries.
+Native-gaze-free completed trials remain in QC/points summaries and are excluded
+from SM3/CCG; original raw records are unchanged. See [human/README.txt](human/README.txt)
+for the full selection, timing, uncertainty and immutable-cache policies.
 
 ## New empirical VL2 projects
 

@@ -20,9 +20,11 @@ import pandas as pd
 if __package__:
     from .standard_report_data import prepare_standard_report_data
     from .standard_report_behavior import build_behavior_panels
+    from .standard_report_performance import build_performance_panels
 else:
     from standard_report_data import prepare_standard_report_data
     from standard_report_behavior import build_behavior_panels
+    from standard_report_performance import build_performance_panels
 
 
 def sha256(path):
@@ -60,7 +62,7 @@ def require_page(pages, prefix):
     return matches[0]
 
 
-def compose_content(base, data, behavior, ccg_figure):
+def compose_content(base, data, behavior, ccg_figure, performance=None):
     """Preserve opening QC design, then enforce the requested section order."""
     result = deepcopy(base)
     old_pages = base['pages']
@@ -104,7 +106,8 @@ def compose_content(base, data, behavior, ccg_figure):
         'The report manifest records final artifact hashes. Generation provenance records code and scientific inputs; tables retain original and analysis trial identities. Detailed selection exclusions and detector settings accompany their respective pages and exported tables.']
     if behavior.get('methods_notes'):
         methods['paragraphs'].append(' '.join(behavior['methods_notes']))
-    result['pages'] = [clocks, *fit_pages, *state_pages, ccg, native,
+    performance_pages = deepcopy(performance['pages']) if performance else []
+    result['pages'] = [clocks, *performance_pages, *fit_pages, *state_pages, ccg, native,
                        deepcopy(behavior['selection_page']), deepcopy(behavior['bias_page']),
                        *calibration, methods]
     return result
@@ -154,8 +157,9 @@ def build_report(bundle, output, pdf_python=None, render=True):
         raise ValueError('Participant ID must be a short path-safe label')
     data = prepare_standard_report_data(bundle, output)
     behavior = build_behavior_panels(bundle, output)
+    performance = build_performance_panels(bundle, output)
     primary, ccg_inputs = materialize_ccg(bundle, output)
-    content = compose_content(data['base_content'], data, behavior, primary)
+    content = compose_content(data['base_content'], data, behavior, primary, performance)
     validate_figures(content, output)
     content_path = output / 'report_content.json'
     write_json(content_path, content)
@@ -163,7 +167,8 @@ def build_report(bundle, output, pdf_python=None, render=True):
     metrics = dict(schema='cops-standard-human-report-metrics-v1', participant=participant,
                    page_titles=[content['title']] + [page['title'] for page in content['pages']],
                    page_count_planned=1+len(content['pages']),
-                   quality_and_model=data.get('metrics', {}), behavior=behavior.get('metrics', {}))
+                   quality_and_model=data.get('metrics', {}), behavior=behavior.get('metrics', {}),
+                   performance=performance['metrics'])
     write_json(output / 'report_metrics.json', metrics)
     pdf_path = output / f'{participant}_report.pdf'
     renderer = Path(__file__).with_name('render_human_qc_pdf.py')
@@ -173,7 +178,8 @@ def build_report(bundle, output, pdf_python=None, render=True):
     source_files = [Path(__file__), renderer, Path(__file__).with_name('standard_report_data.py'),
                     Path(__file__).with_name('standard_report_behavior.py'),
                     Path(__file__).with_name('build_human_sm3_plots.py'),
-                    Path(__file__).with_name('standard_report_states.py')]
+                    Path(__file__).with_name('standard_report_states.py'),
+                    Path(__file__).with_name('standard_report_performance.py')]
     generation = dict(schema='cops-standard-human-report-generation-v1', participant=participant,
         analysis_date=bundle.get('analysis_date'), python=sys.version,
         sources=[dict(path=str(p.resolve()), sha256=sha256(p)) for p in source_files],
@@ -184,7 +190,7 @@ def build_report(bundle, output, pdf_python=None, render=True):
             for step in bundle.get('steps', [])],
         rendered=bool(render), planned_page_count=metrics['page_count_planned'])
     inputs = []
-    for item in list(data.get('source_files', [])) + list(behavior.get('source_files', [])) + ccg_inputs:
+    for item in list(data.get('source_files', [])) + list(behavior.get('source_files', [])) + performance['source_files'] + ccg_inputs:
         path = Path(item['path'] if isinstance(item, dict) else item).resolve()
         if path.is_file():
             inputs.append(dict(path=str(path), sha256=sha256(path), bytes=path.stat().st_size))

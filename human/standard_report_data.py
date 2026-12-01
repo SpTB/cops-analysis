@@ -120,7 +120,8 @@ def _weighted_finite(native):
 def _selection_accounting(bundle, n_model_trials):
     summary = dict(bundle.get("selection_summary", {}))
     defaults = dict(main_attempts=n_model_trials, completed_main_attempts=n_model_trials,
-                    sm3_eligible_trials=n_model_trials, one_target_main=0, aborted_or_unscored_main=0)
+                    sm3_eligible_trials=n_model_trials, one_target_main=0, aborted_or_unscored_main=0,
+                    unobserved_two_target_main=0)
     for key, value in defaults.items():
         summary.setdefault(key, value)
         summary[key] = int(summary[key])
@@ -404,7 +405,7 @@ def _calibration_vectors(epoch, validation):
         reference = reference.iloc[0]
         if not np.allclose([reference.targetXdeg, reference.targetYdeg], target, atol=1e-9):
             raise ValueError("Calibration validation target differs from frozen CSV")
-        if not np.allclose([reference.rightRadialErrorDeg, reference.leftRadialErrorDeg], radial, atol=1e-9):
+        if not np.allclose([reference.rightRadialErrorDeg, reference.leftRadialErrorDeg], radial, equal_nan=True, atol=1e-9):
             raise ValueError("Calibration errors differ from frozen CSV")
         for eye, name in enumerate(("right", "left")):
             rows.append(dict(epochId=epoch["epochId"], sessionId=epoch["sessionId"], presentationIndex=index,
@@ -794,7 +795,8 @@ def prepare_standard_report_data(bundle: dict, output_dir: Path) -> dict:
         f"Eligibility: {selection['main_attempts']} main attempts, {selection['completed_main_attempts']} completed main trials, "
         f"and {selection['sm3_eligible_trials']} completed/scored two-target model trials. "
         f"Excluded from SM3: {selection['one_target_main']} single-target main trials and "
-        f"{selection['aborted_or_unscored_main']} aborted/unscored main attempts. "
+        f"{selection['aborted_or_unscored_main']} aborted/unscored main attempts and "
+        f"{selection['unobserved_two_target_main']} completed two-target trials without a recorded native gaze stream. "
         f"{len(sessions)} of {n_recordings} recordings contribute eligible trials.")
     if fit_audit["nTrials"] != len(trials) or set(fit_audit["trialIds"]) != set(trials.trialIndex):
         raise ValueError("QC and frozen fitted-trial identifiers differ")
@@ -834,7 +836,7 @@ def prepare_standard_report_data(bundle: dict, output_dir: Path) -> dict:
             dict(value=f"{trials.samplingHz.median():.0f} Hz", label="native tracker cadence"), dict(value=f"{observed:.1f} Hz", label="typical recorded flip cadence"),
             dict(value=len(epochs), label="matched calibration epochs"), dict(value=blocks, label="recording-specific reward blocks")],
         overview=[scope + f" {n_recordings} {recording_word}: {selection['main_attempts']} main attempts, {selection['completed_main_attempts']} completed main trials and {len(trials)} eligible two-target trials. "
-                  f"SM3 excludes {selection['one_target_main']} single-target and {selection['aborted_or_unscored_main']} aborted/unscored main attempts. {len(sessions)} recordings contribute model trials; zero-eligible recordings remain in the inventory. "
+                  f"SM3 excludes {selection['one_target_main']} single-target, {selection['aborted_or_unscored_main']} aborted/unscored and {selection['unobserved_two_target_main']} completed two-target attempts with no native gaze stream. {len(sessions)} recordings contribute model trials; zero-eligible recordings remain in the inventory. "
                   f"The full inventory contains {qc['nSavedTrials']} saved trial records (" + "; ".join(f"{n} {phase}" for phase,n in phases.items()) + f"); detailed QC covers {inventory_counts['nContributingSavedTrials']} saved records in the contributing files.",
             "Saved target visibility: " + ", ".join(f"{x:g}" for x in sorted(trials.visibility.unique())) + ". Saved motion coherence: " + ", ".join(f"{x:g}" for x in sorted(trials.coherence.unique())) + ". No-background trials remain a separate reference.",
             f"The selected trials cover {blocks} recording-specific reward blocks and {len(centers)} distinct display reward centers. Recording boundaries are marked when multiple recordings are pooled. Original trial indices are preserved in the mapping; analysis indices are unique across recordings."],
