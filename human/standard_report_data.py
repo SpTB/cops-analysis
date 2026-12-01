@@ -1,13 +1,14 @@
 """Prepare portable participant-report data from frozen human analysis outputs.
 
-This module does not fit models or modify completed analyses. It reads compact
-QC tables and frozen SM3 results. Optional calibration MAT reads are restricted
-to the already-computed numeric validation summaries, never eye-sample streams.
+This module reads frozen QC and SM3 results without changing them. Native gaze
+illustrations use the original trial recordings. Calibration panels read
+already-computed numeric validation summaries.
 """
 from __future__ import annotations
 
 from copy import deepcopy
 import hashlib
+from itertools import groupby
 import json
 from pathlib import Path
 import re
@@ -22,8 +23,12 @@ from scipy.io import loadmat
 
 try:
     from .build_human_qc_report import COLORS, GRAY, INK, boolean, style, save
+    from .standard_report_gaze_heatmap import build_gaze_heatmap_pages, format_reward_center, relative_from_map_pixels
+    from .standard_report_native_gaze import build_native_gaze_pages
 except ImportError:
     from build_human_qc_report import COLORS, GRAY, INK, boolean, style, save
+    from standard_report_gaze_heatmap import build_gaze_heatmap_pages, format_reward_center, relative_from_map_pixels
+    from standard_report_native_gaze import build_native_gaze_pages
 
 
 def _sha(path):
@@ -82,6 +87,62 @@ def _attach_reward_centers(trials, input_file):
         raise ValueError("Missing physical reward center in frozen model input")
     physical = pd.DataFrame(dict(trialIndex=ids, rewardCenterDisplayXpx=centers[:, 0], rewardCenterDisplayYpx=centers[:, 1]))
     return trials.merge(physical, on="trialIndex", validate="one_to_one").sort_values("trialIndex").reset_index(drop=True)
+
+
+def _reward_peak_ranges(trials, tables, texture_bounds, relative_by_trial):
+    """Report the saved reward peak in per-recording main-trial numbering."""
+    map_columns = ["rewardCenterXpx", "rewardCenterYpx"]
+    display_columns = ["rewardCenterDisplayXpx", "rewardCenterDisplayYpx"]
+    ranges = []
+    for recording_index, (table, bounds) in enumerate(zip(tables, texture_bounds, strict=True), 1):
+        main = table.loc[table.runPhase.eq("main")].sort_values("trialIndex")
+        selected = trials.loc[trials.sessionIndex.eq(recording_index)]
+        stored = selected[map_columns].to_numpy(float)
+        displayed = selected[display_columns].to_numpy(float)
+        valid = np.isfinite(stored).all(axis=1)
+        offsets = displayed[valid] - stored[valid]
+        if len(offsets) and np.allclose(offsets, offsets[0], rtol=0, atol=1e-9):
+            # Both tables agree on the recording's reward-map origin. The
+            # frozen QC table also carries centers for the control trials.
+            coordinates = main[map_columns].to_numpy(float) + offsets[0]
+        else:
+            # A single map-to-display origin was not established. Retain
+            # the directly mapped coordinates from the frozen model input.
+            coordinates = selected.set_index("originalTrialIndex")[display_columns].reindex(
+                main.trialIndex).to_numpy(float)
+        bounds = np.asarray(bounds, float)
+        centers = []
+        for original, coordinate in zip(main.trialIndex, coordinates, strict=True):
+            display = tuple(coordinate) if np.isfinite(coordinate).all() else None
+            relative = relative_by_trial.get((recording_index, int(original)))
+            if relative is None and display is not None and bounds.shape == (4,):
+                relative = relative_from_map_pixels(coordinate - bounds[:2], bounds[2:] - bounds[:2])
+            centers.append((display, relative))
+        first = 1
+        for (display, relative), consecutive in groupby(centers):
+            length = sum(1 for _ in consecutive)
+            last = first + length - 1
+            ranges.append(dict(recordingIndex=recording_index, firstMainTrial=first,
+                               lastMainTrial=last, displayPx=display, stimulusRelative=relative))
+            first = last + 1
+    return ranges
+
+
+def _reward_peak_sentence(ranges):
+    if not ranges:
+        return ""
+    multiple_recordings = len({row["recordingIndex"] for row in ranges}) > 1
+    parts = []
+    for row in ranges:
+        context = f"R{row['recordingIndex']} " if multiple_recordings else ""
+        first, last = row["firstMainTrial"], row["lastMainTrial"]
+        trial_range = f"main trial {first}" if first == last else f"main trials {first}-{last}"
+        center = row["stimulusRelative"]
+        location = format_reward_center(center) if center is not None else "unavailable"
+        parts.append(f"{location} on {context}{trial_range}")
+    locations = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
+    return (f"The saved reward peak was {locations}. "
+            "Coordinates within the stimulus field run from [0, 0] at the upper left to [1, 1] at the lower right.")
 
 
 def _num(value, digits=2):
@@ -163,10 +224,11 @@ def _native_gaze_page(recording, qc, mapping, figure_dir, recording_index=1):
                     "target1Xpx", "target1Ypx", "target2Xpx", "target2Ypx"}
         if not required <= set(gaze):
             raise ValueError("Frozen representative-gaze CSV is missing trace columns")
-        gaze = gaze[gaze.timeFromGoSec.between(0, 6)].copy()
+        gaze = gaze[gaze.timeFromGoSec.ge(0) & np.isfinite(gaze.timeFromGoSec)].copy()
         ids = sorted(gaze.trialIndex.unique())
         if not ids:
-            raise ValueError("Frozen representative-gaze CSV has no first-six-second GO traces")
+            raise ValueError("Frozen representative-gaze CSV has no GO traces")
+        saved_scope = "the saved GO trace"
         geometry = qc["geometry"]
         cx, cy = geometry["fixationCenterPx"]
         dpp = np.degrees(np.arctan((geometry["monitorWidthCm"]/2)/geometry["viewingDistanceCm"]))/(geometry["screenRect"][2]/2)
@@ -180,17 +242,18 @@ def _native_gaze_page(recording, qc, mapping, figure_dir, recording_index=1):
                 ax.plot(data.timeFromGoSec, (data[f"target2{axis}px"]-center)*dpp, color="#c86a46", label="Saved target 2", linewidth=1)
                 ax.plot(data.timeFromGoSec, data[f"gaze{axis}deg"], color="#273b42", label="Native gaze", linewidth=.75, alpha=.9)
                 style(ax, "Time from GO (s)" if row == 1 else None, f"{axis} position (deg)")
-                ax.set_xlim(0, 6)
+                ax.set_xlim(0, gaze.timeFromGoSec.max())
             axes[0, column].set_title(f"Source trial {int(original)} | visibility {data.visibility.iloc[0]:g}", loc="left")
         handles, labels = axes[0, 0].get_legend_handles_labels()
         fig.legend(handles, labels, ncol=3, fontsize=8, loc="upper center",
                    bbox_to_anchor=(.5, 0))
-        fig.suptitle("Native gaze and frame-mapped targets | first 6 seconds", fontsize=14, fontweight="semibold")
+        fig.suptitle("Native gaze and frame-mapped targets | saved GO traces", fontsize=14, fontweight="semibold")
         save(fig, Path(figure_dir), "representative_gaze")
         evidence = dict(role="frozen_native_gaze_csv", path=str(csv_file), sha256=_sha(csv_file))
     elif png_file.is_file():
         shutil.copy2(png_file, target)
         ids = qc.get("illustrativeTrialIndices", [])
+        saved_scope = "the displayed part of each saved GO trace"
         evidence = dict(role="frozen_native_gaze_png", path=str(png_file), sha256=_sha(png_file))
     else:
         raise FileNotFoundError("Native illustration requires a frozen representative_gaze.csv or existing PNG")
@@ -201,8 +264,8 @@ def _native_gaze_page(recording, qc, mapping, figure_dir, recording_index=1):
             raise ValueError("Illustrative native-gaze source trial lacks one exact analysis mapping")
         examples.append(f"source trial {int(original)} = analysis trial {int(row.globalTrialIndex.iloc[0])}")
     page = dict(title="Illustrative native gaze", figure="_qc/figures/representative_gaze.png", figure_height=300,
-        caption=f"Recording {recording['session_id']}: " + "; ".join(examples) + ". Native unfiltered gaze; first six seconds. Targets use saved frame logs.",
-        paragraphs=["Examples are selected deterministically at the first contributing recording's endpoint visibility levels. Native gaze is unfiltered; gaps are retained. SM3 uses separate prepared observations."])
+        caption=f"Recording {recording['session_id']}: " + "; ".join(examples) + f". Native unfiltered gaze for {saved_scope}. Targets use saved frame logs.",
+        paragraphs=["This archived QC illustration uses the first contributing recording's saved examples. Full trial phases, additional conditions and reward guides require its raw recording."])
     return page, evidence
 
 
@@ -451,9 +514,13 @@ def _calibration_figure(epoch, validation, vectors, out, name):
 
 
 def _calibration_pages(epochs, validation, output, relative):
-    pages, vectors_all = [], []
+    pages, vectors_all, missing = [], [], []
     for epoch in epochs:
         table = validation[validation.epochId == epoch["epochId"]].copy()
+        if table.empty:
+            missing.append([epoch["epochId"], epoch["sessionId"], len(epoch["globalTrialIndices"]),
+                f"{epoch['firstOriginalTrialIndex']}-{epoch['lastOriginalTrialIndex']}"])
+            continue
         vectors = _calibration_vectors(epoch, table)
         if len(vectors):
             vectors_all.append(vectors)
@@ -471,6 +538,11 @@ def _calibration_pages(epochs, validation, output, relative):
             paragraphs=["Each eye retains its own measured offset and radial error. Repeated location measurements remain separate. Later calibrations are not retroactively applied to earlier trials."],
             table=[["Eye", "Valid n", "Median error (deg)", "95th pct (deg)", "Max (deg)", "Median SD X (px)", "Median SD Y (px)"]] + stats,
             column_widths=[44, 42, 83, 72, 60, 98, 100]))
+    if missing:
+        pages.append(dict(title="Calibration coverage without validation measurements",
+            paragraphs=["Trials retain their original calibration. The epochs below have no saved validation measurements available for plotting or error summaries."],
+            table=[["Epoch", "Recording", "Model trials", "Original trial range"]] + missing,
+            column_widths=[58, 145, 104, 192]))
     return pages, pd.concat(vectors_all, ignore_index=True) if vectors_all else pd.DataFrame()
 
 
@@ -621,6 +693,12 @@ def _all_trial_fit_data(sm3):
         for field in ("sensory_sd_zero_speed","p_switch","acquisition_rate_per_s","loss_rate_per_s","beta_velocity","sigma_motor","sensorimotor_latency_ms"):
             if not np.isclose(getattr(row,field),fitted[int(row.condition_index)][field],rtol=1e-12,atol=1e-12):
                 raise ValueError("Final parameter CSV differs from the fitted all-trial model")
+    reference_step_sec = float(model["config"]["median_dt"])
+    if not np.isfinite(reference_step_sec) or reference_step_sec <= 0:
+        raise ValueError("Fitted switch rate requires a positive reference step duration")
+    # p_switch is the expected number of target switches in one reference
+    # step conditional on staying in tracking. Report that count per second.
+    parameters["expected_target_switches_per_s"] = parameters.p_switch / reference_step_sec
     objectives = np.asarray(diagnostic["training_objectives"], float)
     selected = int(diagnostic["selected_start"])
     if not np.isfinite(objectives).all() or selected != int(np.argmin(objectives)) + 1:
@@ -652,6 +730,7 @@ def _all_trial_fit_data(sm3):
         convergence=diagnostic["convergence"], allStartsConverged=bool(diagnostic["all_starts_converged"]),
         allInnerOptimizersSuccessful=bool(diagnostic["all_inner_optimizers_successful"]),
         sharedParameters=shared, scalarParameterBoundHits=bounds,hazardTheta=theta.tolist(),hazardThetaBoundHits=theta_bounds,
+        switchReferenceStepSec=reference_step_sec,
         provenance=[dict(path=str(root / name), sha256=_sha(root / name)) for name in
                     ("sm3_model.joblib", "parameters_by_condition.csv", "fit_config.json", "fit_diagnostics.json", "optimization_history.json")])
     return audit, parameters
@@ -687,9 +766,9 @@ def _fit_pages(sm3, output, relative):
     labels = ["Clear" if bg == -1 else f"{vis:g}" for bg, vis in keys]
     ordered = [final_parameters[(final_parameters.backgroundNoiseLvl == bg) & (final_parameters.targetVisibility == vis)].iloc[0] for bg, vis in keys]
     for ax, field, title, ylabel in zip(axes.flat,
-        ["sensory_sd_zero_speed", "p_switch", "acquisition_rate_per_s", "loss_rate_per_s"],
-        ["A   Sensory SD", "B   Fitted target-switch probability", "C   Tracking acquisition (N to T)", "D   Tracking loss (T to N)"],
-        ["Zero-speed sensory SD (deg)", "Fitted switch probability / reference step", "Acquisition rate (1/s)", "Loss rate (1/s)"]):
+        ["sensory_sd_zero_speed", "expected_target_switches_per_s", "acquisition_rate_per_s", "loss_rate_per_s"],
+        ["A   Sensory SD", "B   Fitted target switches", "C   Tracking acquisition (N to T)", "D   Tracking loss (T to N)"],
+        ["Zero-speed sensory SD (deg)", "Expected switches / tracking second", "Acquisition rate (1/s)", "Loss rate (1/s)"]):
         ax.plot(range(len(keys)), [row[field] for row in ordered], "o-", markersize=4, color="#137b83")
         ax.set_xticks(range(len(keys)), labels); ax.set_yscale("log"); style(ax, "Target visibility; Clear = no background", ylabel); ax.set_title(title, loc="left")
     fig.suptitle("Final SM3 parameters | one separate fit to all eligible trials", fontsize=14, fontweight="semibold")
@@ -710,7 +789,7 @@ def _fit_pages(sm3, output, relative):
     bound_names = sorted(set(b["parameter"] for b in final_audit["scalarParameterBoundHits"]+final_audit["hazardThetaBoundHits"]))
     convergence = final_audit["convergence"]
     page2 = dict(title="SM3 final all-trial parameters and interpretation", figure=f"{relative}/sm3_fit_parameters.png", figure_height=280,
-        caption="Final parameter estimates come from a separate fit to all eligible trials, never an average or selection of fold estimates. The fitted switch parameter is not an observed switch rate or bout duration. CV states used elsewhere remain held out.",
+        caption=f"Parameters come from a separate fit to all eligible trials. Expected switches per tracking second equal the fitted step probability divided by the reference step duration ({1000 * final_audit['switchReferenceStepSec']:.2f} ms). This rate applies to steps that stay in tracking. The held-out switching page summarizes observed-step transitions separately.",
         table=[["Fit", "Motor SD (deg)", "Velocity scaling beta", "Fitted latency (ms)"]] + shared,
         column_widths=[50, 120, 150, 179],
         paragraphs=[f"All-trial training NLL: {_num(final_audit['trainingNll'],4)} per observation; selected start {final_audit['selectedStart']} using training NLL only. Selected optimization converged: {convergence['converged']}; all starts converged: {final_audit['allStartsConverged']}; all inner optimizers successful: {final_audit['allInnerOptimizersSuccessful']}. These are in-sample fit diagnostics, not held-out performance.",
@@ -784,8 +863,16 @@ def prepare_standard_report_data(bundle: dict, output_dir: Path) -> dict:
     mapping.to_csv(data_dir / "trial_mapping.csv", index=False, float_format="%.17g")
     groups.to_csv(data_dir / "condition_groups.csv", index=False, float_format="%.17g")
     validation.to_csv(data_dir / "calibration_validation.csv", index=False, float_format="%.17g")
-    native_page, native_evidence = _native_gaze_page(sessions[0], qcs[0], mapping, figure_dir)
-    sources.append(native_evidence)
+    native_pages, native_evidence = build_native_gaze_pages(sessions, qcs, tables, mapping, figure_dir)
+    if not native_pages:
+        fallback_page, fallback_evidence = _native_gaze_page(sessions[0], qcs[0], mapping, figure_dir)
+        native_pages, native_evidence = [fallback_page], [fallback_evidence]
+    sources.extend(native_evidence)
+    gaze_heatmap_pages, heatmap_evidence, heatmap_metrics, relative_by_trial = build_gaze_heatmap_pages(
+        sessions, tables, figure_dir)
+    sources.extend(heatmap_evidence)
+    texture_bounds = [qc["geometry"].get("textureBoundsPx", []) for qc in qcs]
+    reward_peak_ranges = _reward_peak_ranges(trials, tables, texture_bounds, relative_by_trial)
     cal_pages, vectors = _calibration_pages(epochs, validation, calibration_dir, "_calibration")
     vectors.to_csv(calibration_dir / "validation_vectors.csv", index=False, float_format="%.17g")
     fit_pages, fit_audit, parameters, history = _fit_pages(bundle["sm3"], fit_dir, "_fit")
@@ -828,16 +915,17 @@ def prepare_standard_report_data(bundle: dict, output_dir: Path) -> dict:
         ["SM3", "Existing distance-gated three-state model; joint sensory/motor/latency pilot fit; fixed initial-left/right identities; whole-trial CV."],
         ["State-conditioned CCG", "Strict MAP L/R runs; N/ties/missing excluded; no bridging; 0.1-s minimum; 2-Hz gaze; step timebase; equal-trial aggregate."],
         ["Uncertainty", "1,000 whole-trial resamples within condition; seed 20261124; pointwise bands; fitted states/models held fixed."],
-        ["Calibration", f"{len(epochs)} matched epochs; each retains its own source, validation presentations and main-trial coverage."],
+        ["Calibration", f"{len(epochs)} saved epochs, {sum(e['validationPresentations'] > 0 for e in epochs)} with recorded validation measurements. Trial coverage is tracked by epoch."],
         ["Limits", "Within-participant, same-gaze-conditioned descriptions; no physiological latency, population or causal reward-effect claims."]]
     scope = "This session comprises" if n_sessions == 1 else f"These {n_sessions} sessions comprise"
     base = dict(title=f"{bundle['participant']} | " + ("Session quality report" if n_sessions == 1 else "Participant quality report"), subtitle=identity + " | " + bundle.get("analysis_date", ""), footer=identity + " | Standard human analysis",
         metrics=[dict(value=len(trials), label="SM3-eligible two-target trials"), dict(value=f"{100 * finite_fraction:.2f}%", label="finite eligible-trial gaze samples"),
             dict(value=f"{trials.samplingHz.median():.0f} Hz", label="native tracker cadence"), dict(value=f"{observed:.1f} Hz", label="typical recorded flip cadence"),
-            dict(value=len(epochs), label="matched calibration epochs"), dict(value=blocks, label="recording-specific reward blocks")],
+            dict(value=len(epochs), label="saved calibration epochs"), dict(value=blocks, label="recording-specific reward blocks")],
         overview=[scope + f" {n_recordings} {recording_word}: {selection['main_attempts']} main attempts, {selection['completed_main_attempts']} completed main trials and {len(trials)} eligible two-target trials. "
                   f"SM3 excludes {selection['one_target_main']} single-target, {selection['aborted_or_unscored_main']} aborted/unscored and {selection['unobserved_two_target_main']} completed two-target attempts with no native gaze stream. {len(sessions)} recordings contribute model trials; zero-eligible recordings remain in the inventory. "
-                  f"The full inventory contains {qc['nSavedTrials']} saved trial records (" + "; ".join(f"{n} {phase}" for phase,n in phases.items()) + f"); detailed QC covers {inventory_counts['nContributingSavedTrials']} saved records in the contributing files.",
+                  f"The full inventory contains {qc['nSavedTrials']} saved trial records (" + "; ".join(f"{n} {phase}" for phase,n in phases.items()) + f"); detailed QC covers {inventory_counts['nContributingSavedTrials']} saved records in the contributing files. "
+                  + _reward_peak_sentence(reward_peak_ranges),
             "Saved target visibility: " + ", ".join(f"{x:g}" for x in sorted(trials.visibility.unique())) + ". Saved motion coherence: " + ", ".join(f"{x:g}" for x in sorted(trials.coherence.unique())) + ". No-background trials remain a separate reference.",
             f"The selected trials cover {blocks} recording-specific reward blocks and {len(centers)} distinct display reward centers. Recording boundaries are marked when multiple recordings are pooled. Original trial indices are preserved in the mapping; analysis indices are unique across recordings."],
         overview_figure="_qc/figures/qc_overview.png", overview_caption="Counts and performance describe this participant. Calibration, timing and inferred-state analyses retain their own denominators. " + recording_caption,
@@ -851,12 +939,13 @@ def prepare_standard_report_data(bundle: dict, output_dir: Path) -> dict:
         foldPolicyNote=bundle.get("scientific_settings", {}).get("fold_policy_note", ""),
         nMainTrials=len(trials), nNativeMainSamples=n_samples, weightedFiniteNativeFraction=finite_fraction,
         conditionCounts=groups.to_dict("records"), nRecordingSpecificRewardBlocks=blocks, rewardCentersPx=centers.to_dict("records"),
+        rewardPeakByMainTrial=reward_peak_ranges,
         storedQcRewardCentersPx=stored_centers.to_dict("records"), rewardCenterSource="Frozen model input trialMeta.rewardCenterPx from getGaussianCenterPx; absolute display pixels.",
-        calibrationEpochs=epochs, timing=timing, fit=fit_audit)
+        calibrationEpochs=epochs, timing=timing, fit=fit_audit, gazeHeatmap=heatmap_metrics)
     _json(data_dir / "pooled_qc.json", dict(qc=qc, metrics=metrics))
     _json(output / "standard_report_data_metrics.json", metrics)
     for epoch in epochs:
-        if Path(epoch["calibrationFile"]).is_file():
+        if epoch["validationPresentations"] and Path(epoch["calibrationFile"]).is_file():
             sources.append(dict(role="numeric_calibration_validation_summary", path=epoch["calibrationFile"], sha256=epoch["sourceSha256"]))
     for directory, names in ((Path(bundle["sm3"]["fit_dir"]), ["fit_config.json", "sm3_model.joblib", "folds.csv"]),
                               (Path(bundle["sm3"]["all_trial_fit_dir"]), ["fit_config.json", "sm3_model.joblib", "parameters_by_condition.csv", "fit_diagnostics.json", "optimization_history.json"]),
@@ -877,7 +966,8 @@ def prepare_standard_report_data(bundle: dict, output_dir: Path) -> dict:
                       for path in (output / "_states").rglob("*") if path.is_file()})
     sources.extend(dict(role="heldout_state_statistics", **record) for record in state_result["metrics"]["provenance"])
     _json(output / "standard_report_data_metrics.json", metrics)
-    result = dict(base_content=base, fit_pages=fit_pages, state_pages=state_result["state_pages"], calibration_pages=cal_pages, native_page=native_page,
+    result = dict(base_content=base, fit_pages=fit_pages, state_pages=state_result["state_pages"], calibration_pages=cal_pages,
+        native_page=native_pages[0], native_pages=native_pages, gaze_heatmap_pages=gaze_heatmap_pages,
         methods_notes=methods_notes, metrics=metrics, artifacts=artifacts, source_files=sources)
     _json(output / "standard_report_data.json", result)
     return _plain(result)

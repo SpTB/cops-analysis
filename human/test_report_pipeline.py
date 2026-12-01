@@ -223,18 +223,18 @@ class PipelineTests(unittest.TestCase):
     def test_empty_native_stream_is_counted_in_inventory_but_not_fitted(self):
         with TemporaryDirectory() as d:
             root=Path(d);folder=root/'data/human/t007';folder.mkdir(parents=True)
-            ex=session(n=3)
+            ex=session(n=6)
             for trial in ex['Trials']:
                 trial['Eye']=dict(source='eyelink',n=2,v=np.ones((6,2)),t=np.array([1.,1.002]))
             ex['Trials'][2]['Eye']=dict(source='eyelink',n=0,v=np.empty((6,0)),t=np.array([]))
             source=folder/'t007_15.32.task.mat';savemat(source,dict(ex=ex));before=source.read_bytes()
             records,_=pipeline.discover_sessions('t007',root)
             record=records[0]
-            self.assertEqual(record['n_main_attempts'],3)
-            self.assertEqual(record['n_completed_main_attempts'],3)
-            self.assertEqual(record['n_main_trials'],2)
+            self.assertEqual(record['n_main_attempts'],6)
+            self.assertEqual(record['n_completed_main_attempts'],6)
+            self.assertEqual(record['n_main_trials'],5)
             self.assertEqual(record['n_unobserved_two_target_main'],1)
-            self.assertEqual(record['original_trial_indices'],[1,2])
+            self.assertEqual(record['original_trial_indices'],[1,2,4,5,6])
             missing=record['main_trial_inventory'][2]
             self.assertTrue(missing['completed'] and missing['scored'])
             self.assertFalse(missing['eligible_for_sm3'])
@@ -246,10 +246,11 @@ class PipelineTests(unittest.TestCase):
     def test_hierarchical_experimental_priority_and_qc_only_recording_inventory(self):
         with TemporaryDirectory() as d:
             root=Path(d);day=root/"data/human/t004/2026.11.25";(day/"experimental").mkdir(parents=True)
-            active=session((12,43,0),n=4)
-            mixed=session((15,3,0),n=4);mixed["Trials"][0]["target_num"]=1;mixed["Trials"][-1]["trialCompleted"]=0
-            aborted=session((15,25,0),n=1);aborted["Trials"][0]["trialCompleted"]=0
-            for name,ex in (("t004_12.43.task.mat",active),("t004_15.03.task.mat",mixed),("t004_15.25.task.mat",aborted)):
+            active=session((12,43,0),n=6)
+            mixed=session((15,3,0),n=7);mixed["Trials"][0]["target_num"]=1;mixed["Trials"][-1]["trialCompleted"]=0
+            qc_only=session((15,25,0),n=7);qc_only["Trials"][-1]["trialCompleted"]=0
+            for trial in qc_only["Trials"]:trial["target_num"]=1
+            for name,ex in (("t004_12.43.task.mat",active),("t004_15.03.task.mat",mixed),("t004_15.25.task.mat",qc_only)):
                 savemat(day/"experimental"/name,dict(ex=ex))
             (day/"retired").mkdir();savemat(day/"retired/t004_14.59.task.mat",dict(ex=session((14,59,0),n=10)))
             practice=day/"retired/instruction_practice";practice.mkdir()
@@ -258,14 +259,40 @@ class PipelineTests(unittest.TestCase):
             savemat(calibration/"t004_12.42.EyeCal.mat",dict(ex=dict(eyeCal=dict(native=dict(savedAtPTB=1.)))))
             plan=pipeline.prepare_plan("t004",root,mirror_dir=False)
             self.assertEqual((plan["n_recordings"],plan["n_contributing_recordings"]),(3,2))
-            self.assertEqual(plan["selection_summary"]["main_attempts"],9)
-            self.assertEqual(plan["selection_summary"]["sm3_eligible_trials"],6)
-            self.assertEqual(plan["selection_summary"]["one_target_main"],1)
+            self.assertEqual(plan["selection_summary"]["main_attempts"],20)
+            self.assertEqual(plan["selection_summary"]["sm3_eligible_trials"],11)
+            self.assertEqual(plan["selection_summary"]["one_target_main"],7)
             self.assertEqual(plan["selection_summary"]["aborted_or_unscored_main"],2)
             self.assertEqual(len(next(s for s in plan["steps"] if s["stage"]=="pool")["raw_files"]),2)
             self.assertTrue(any(not s["sm3_eligible"] for s in plan["recordings"]))
             self.assertTrue(all("experimental" in s["raw_file"] for s in plan["sessions"]))
             self.assertTrue(any("authoritative experimental" in s["reason"] for s in plan["excluded_files"]))
+
+    def test_standard_reports_exclude_at_most_five_completed_scored_main_trials(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            folder = root / "data/human/t009"
+            folder.mkdir(parents=True)
+            short_path = folder / "t009_13.26.task.mat"
+            usable_path = folder / "t009_13.44.task.mat"
+            short = session((13, 26, 0), n=7)
+            short["Trials"][-2]["trialCompleted"] = 0
+            short["Trials"][-1]["trialScored"] = 0
+            usable = session((13, 44, 0), n=6)
+            usable["Trials"][0]["target_num"] = 1
+            savemat(short_path, dict(ex=short))
+            savemat(usable_path, dict(ex=usable))
+            for selection in (None, [short_path, usable_path]):
+                plan = pipeline.prepare_plan("t009", root, session_files=selection)
+                self.assertEqual([Path(s["raw_file"]) for s in plan["recordings"]], [usable_path])
+                summary = plan["selection_summary"]
+                self.assertEqual(summary["completed_main_attempts"], 6)
+                self.assertEqual(summary["sm3_eligible_trials"], 5)
+                excluded, = plan["excluded_files"]
+                self.assertEqual(Path(excluded["file"]), short_path)
+                self.assertEqual(excluded["n_completed_main_attempts"], 5)
+            with self.assertRaisesRegex(ValueError, "at least 6 completed and scored main trials"):
+                pipeline.prepare_plan("t009", root, session_files=[short_path])
 
     def test_five_folds_sparse_heldout_cells_do_not_silently_downgrade(self):
         with TemporaryDirectory() as d:
@@ -345,7 +372,7 @@ class PipelineTests(unittest.TestCase):
     def test_mirror_configuration_does_not_change_render_identity_and_false_disables(self):
         with TemporaryDirectory() as d:
             root=Path(d);folder=root/"data/human/t017";folder.mkdir(parents=True)
-            savemat(folder/"t17_15.32.task.mat",dict(ex=session(n=5)))
+            savemat(folder/"t17_15.32.task.mat",dict(ex=session(n=6)))
             first=pipeline.prepare_plan("t017",root,mirror_dir=root/"mirror-one")
             with patch.dict("os.environ",{"COPS_REPORT_MIRROR_DIR":str(root/"mirror-two")}):
                 second=pipeline.prepare_plan("t017",root,mirror_dir=False)
@@ -473,12 +500,12 @@ class PipelineTests(unittest.TestCase):
     def test_novel_participant_dry_plan_no_writes_and_no_hardcoded_counts(self):
         with TemporaryDirectory() as d:
             root=Path(d);folder=root/"data/human/t017";folder.mkdir(parents=True)
-            savemat(folder/"t17_15.32.task.mat",dict(ex=session(n=5)))
+            savemat(folder/"t17_15.32.task.mat",dict(ex=session(n=7)))
             output=root/"new-output";cache=root/"new-cache"
             plan=pipeline.generate_report("t017",project_root=root,output_dir=output,cache_dir=cache,dry_run=True)
-            self.assertEqual(sum(s["n_main_trials"] for s in plan["sessions"]),5)
+            self.assertEqual(sum(s["n_main_trials"] for s in plan["sessions"]),7)
             self.assertEqual(plan["scientific_settings"]["n_folds"],5)
-            self.assertEqual(next(s for s in plan["steps"] if s["stage"]=="fit")["expected_trials"],5)
+            self.assertEqual(next(s for s in plan["steps"] if s["stage"]=="fit")["expected_trials"],7)
             self.assertFalse(output.exists());self.assertFalse(cache.exists())
 
     def test_pooled_check_preserves_masks_nan_reward_and_original_rows(self):
@@ -523,7 +550,7 @@ class PipelineTests(unittest.TestCase):
     def test_same_day_recordings_one_session_and_different_days_never_pool(self):
         with TemporaryDirectory() as d:
             root=Path(d);folder=root/"data/human/t019";folder.mkdir(parents=True)
-            first=session(n=3);second=session((16,17,10),n=4);next_day=session((15,5,0),n=5)
+            first=session(n=6);second=session((16,17,10),n=7);next_day=session((15,5,0),n=8)
             next_day["Header"]["fileID"][2]=24
             for trial in next_day["Trials"]:trial["ID"][2]=24
             savemat(folder/"t19_15.32.task.mat",dict(ex=first))
@@ -539,9 +566,9 @@ class PipelineTests(unittest.TestCase):
             first_plan=plan["day_reports"]["2026-11-23"]
             self.assertEqual(first_plan["n_recordings"],2)
             fit=next(s for s in first_plan["steps"] if s["stage"]=="fit")
-            self.assertEqual(fit["expected_trials"],7)
+            self.assertEqual(fit["expected_trials"],13)
             second_plan=plan["day_reports"]["2026-11-24"]
-            self.assertEqual(next(s for s in second_plan["steps"] if s["stage"]=="fit")["expected_trials"],5)
+            self.assertEqual(next(s for s in second_plan["steps"] if s["stage"]=="fit")["expected_trials"],8)
             selected=pipeline.generate_report("t019",project_root=root,session_date="2026-11-24",dry_run=True)
             self.assertEqual(selected["n_recordings"],1)
             self.assertNotIn("day_reports",selected)

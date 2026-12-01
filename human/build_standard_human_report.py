@@ -67,7 +67,16 @@ def compose_content(base, data, behavior, ccg_figure, performance=None):
     result = deepcopy(base)
     old_pages = base['pages']
     clocks = require_page(old_pages, 'Clocks and recording quality')
-    native = deepcopy(data.get('native_page') or require_page(old_pages, 'Illustrative native gaze'))
+    native = data.get('native_pages')
+    if not native:
+        native = [data.get('native_page') or require_page(old_pages, 'Illustrative native gaze')]
+    native = deepcopy(native)
+    heatmaps = data.get('gaze_heatmap_pages')
+    if heatmaps is None:
+        heatmaps = [data['gaze_heatmap_page']] if data.get('gaze_heatmap_page') else []
+    heatmaps = deepcopy(heatmaps)
+    tracking_time = [deepcopy(behavior['tracking_time_page'])] if behavior.get('tracking_time_page') else []
+    selection_trends = [deepcopy(behavior['selection_trends_page'])] if behavior.get('selection_trends_page') else []
     methods = require_page(old_pages, 'Methods and reproducibility')
     fit_pages = deepcopy(data['fit_pages'])
     if not 1 <= len(fit_pages) <= 2:
@@ -107,8 +116,9 @@ def compose_content(base, data, behavior, ccg_figure, performance=None):
     if behavior.get('methods_notes'):
         methods['paragraphs'].append(' '.join(behavior['methods_notes']))
     performance_pages = deepcopy(performance['pages']) if performance else []
-    result['pages'] = [clocks, *performance_pages, *fit_pages, *state_pages, ccg, native,
-                       deepcopy(behavior['selection_page']), deepcopy(behavior['bias_page']),
+    result['pages'] = [clocks, *performance_pages, *fit_pages, *state_pages, ccg, *native,
+                       deepcopy(behavior['selection_page']), *deepcopy(behavior.get('direction_pages', [])),
+                       *tracking_time, *selection_trends, *heatmaps, deepcopy(behavior['bias_page']),
                        *calibration, methods]
     return result
 
@@ -176,7 +186,12 @@ def build_report(bundle, output, pdf_python=None, render=True):
         interpreter = str(pdf_python or bundle.get('pdf_python') or sys.executable)
         subprocess.run([interpreter, str(renderer), str(content_path), '--output', str(pdf_path)], check=True)
     source_files = [Path(__file__), renderer, Path(__file__).with_name('standard_report_data.py'),
+                    Path(__file__).with_name('standard_report_native_gaze.py'),
+                    Path(__file__).with_name('standard_report_gaze_heatmap.py'),
                     Path(__file__).with_name('standard_report_behavior.py'),
+                    Path(__file__).with_name('standard_report_directions.py'),
+                    Path(__file__).with_name('standard_report_selection_trends.py'),
+                    Path(__file__).with_name('standard_report_tracking_time.py'),
                     Path(__file__).with_name('build_human_sm3_plots.py'),
                     Path(__file__).with_name('standard_report_states.py'),
                     Path(__file__).with_name('standard_report_performance.py')]

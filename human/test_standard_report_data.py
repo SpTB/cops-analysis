@@ -10,14 +10,38 @@ import pandas as pd
 from scipy.io import savemat
 
 from standard_report_data import (_weighted_finite, _sum_histograms,
-                                  _pool_trials, _calibration_vectors, _sha,
+                                  _pool_trials, _calibration_pages, _calibration_vectors, _sha,
                                   _recording_date, _attach_reward_centers,
                                   _fold_policy_prose, _weighted_nll,
                                   _selection_accounting, _all_trial_fit_data,
-                                  _native_gaze_page, _recording_inventory_counts)
+                                  _native_gaze_page, _recording_inventory_counts,
+                                  _reward_peak_ranges, _reward_peak_sentence)
 
 
 class StandardReportDataTests(unittest.TestCase):
+    def test_reward_peak_uses_main_trial_ranges_including_controls(self):
+        table = pd.DataFrame(dict(
+            trialIndex=[1, 2, 3, 4], runPhase=["pre", "main", "main", "main"],
+            rewardCenterXpx=[10, 10, 10, 20], rewardCenterYpx=[8, 8, 8, 8],
+        ))
+        selected = pd.DataFrame(dict(
+            sessionIndex=[1, 1, 2, 2], originalTrialIndex=[2, 4, 2, 4],
+            rewardCenterXpx=[10, 20, 10, 20], rewardCenterYpx=[8]*4,
+            rewardCenterDisplayXpx=[110., 120., 210., 230.], rewardCenterDisplayYpx=[58.]*4,
+        ))
+        result = _reward_peak_ranges(
+            selected, [table, table], [[100, 50, 201, 151], [200, 50, 301, 151]],
+            {(1, 2): (.13, .28), (1, 3): (.13, .28)},
+        )
+        self.assertEqual(result[0], dict(recordingIndex=1, firstMainTrial=1,
+                                        lastMainTrial=2, displayPx=(110., 58.), stimulusRelative=(.13, .28)))
+        self.assertEqual(result[1]["firstMainTrial"], 3)
+        self.assertIsNone(result[3]["displayPx"])
+        self.assertEqual(result[1]["stimulusRelative"], (.19, .07))
+        self.assertIn("[0.13, 0.28] on R1 main trials 1-2", _reward_peak_sentence(result))
+        self.assertIn("[0, 0] at the upper left", _reward_peak_sentence(result))
+        self.assertIn("unavailable on R2 main trial 2", _reward_peak_sentence(result))
+
     def test_native_page_renders_frozen_csv_without_cached_png(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);qcdir=root/'qc';figures=root/'figures';qcdir.mkdir();figures.mkdir()
@@ -82,11 +106,13 @@ class StandardReportDataTests(unittest.TestCase):
             pd.DataFrame([final_row]).to_csv(final/'parameters_by_condition.csv',index=False)
             import joblib
             joblib.dump(dict(fit_design=dict(fit_role='all_trials'),trial_idx=np.arange(1,44),
-                config=dict(difficulty_slope_bounds=[0,3],hazard_rate_bounds=[.001,20]),
+                config=dict(difficulty_slope_bounds=[0,3],hazard_rate_bounds=[.001,20],median_dt=.04),
                 fit_result=dict(condition_fits=[final_row],theta=[0,0,0,-1,0,0])),final/'sm3_model.joblib')
             sm3=dict(all_trial_fit_dir=str(final),fit_dir=str(cv),input_file=str(inputs),source_file=str(source))
             audit,parameters=_all_trial_fit_data(sm3)
             self.assertEqual(parameters.sensory_sd_zero_speed.tolist(),[2.])
+            self.assertEqual(parameters.expected_target_switches_per_s.tolist(),[.5])
+            self.assertEqual(audit["switchReferenceStepSec"],.04)
             self.assertEqual(audit['nTrials'],43);self.assertEqual(audit['selectedStart'],2)
             config['held_out']=True;(final/'fit_config.json').write_text(json.dumps(config))
             with self.assertRaises(ValueError):_all_trial_fit_data(sm3)
@@ -179,6 +205,18 @@ class StandardReportDataTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 _calibration_vectors(epoch, validation)
 
+
+    def test_calibration_coverage_with_no_validation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "embedded.mat"
+            savemat(path, {"ex": {"eyeCal": {"savedAtPTB": 10.0}}})
+            epoch = dict(calibrationFile=str(path), sourceSha256=_sha(path), epochId=1, sessionId="a",
+                         globalTrialIndices=[1, 2], firstOriginalTrialIndex=4, lastOriginalTrialIndex=7)
+            pages, vectors = _calibration_pages([epoch], pd.DataFrame(columns=["epochId"]), Path(temp), "cal")
+            self.assertEqual(len(pages), 1)
+            self.assertNotIn("figure", pages[0])
+            self.assertEqual(pages[0]["table"][1], [1, "a", 2, "4-7"])
+            self.assertTrue(vectors.empty)
 
     def test_matching_missing_eye_validation_is_preserved(self):
         with tempfile.TemporaryDirectory() as temp:

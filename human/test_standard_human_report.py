@@ -47,6 +47,39 @@ def test_no_silent_missing_model_or_calibration_sections():
     with pytest.raises(ValueError,match='Calibration'):compose_content(base,data,behavior,'x.png')
 
 
+def test_native_gaze_example_pages_stay_together():
+    base, data, behavior = fixture()
+    data['native_pages'] = [
+        dict(title='Illustrative native gaze', figure='first.png'),
+        dict(title='Illustrative native gaze (continued)', figure='second.png'),
+    ]
+    content = compose_content(base, data, behavior, 'sm3.png')
+    selection_index = next(i for i, page in enumerate(content['pages'])
+                           if page['title'] == 'Reward-directed selection')
+    assert content['pages'][selection_index-2:selection_index] == data['native_pages']
+
+
+def test_directional_choice_selection_trends_and_heatmap_follow_reward_choice():
+    base, data, behavior = fixture()
+    behavior['direction_pages'] = [dict(title='Left and up choices', figure='directions.png')]
+    behavior['tracking_time_page'] = dict(title='Tracking over time', figure='tracking_time.png')
+    behavior['selection_trends_page'] = dict(title='Selection across trials', figure='selection_trends.png')
+    data['gaze_heatmap_pages'] = [
+        dict(title='Gaze heatmap at first center', figure='heatmap_1.png'),
+        dict(title='Gaze heatmap at second center', figure='heatmap_2.png'),
+    ]
+    content = compose_content(base, data, behavior, 'sm3.png')
+    selection_index = next(i for i, page in enumerate(content['pages'])
+                           if page['title'] == 'Reward-directed selection')
+    assert content['pages'][selection_index+1] == behavior['direction_pages'][0]
+    assert content['pages'][selection_index+2] == behavior['tracking_time_page']
+    assert content['pages'][selection_index+3] == behavior['selection_trends_page']
+    assert content['pages'][selection_index+4:selection_index+6] == data['gaze_heatmap_pages']
+    data['gaze_heatmap_pages'] = []
+    content = compose_content(base, data, behavior, 'sm3.png')
+    assert content['pages'][selection_index+4] == behavior['bias_page']
+
+
 def test_state_summaries_cannot_be_silently_omitted():
     base,data,behavior=fixture();data['state_pages']=[]
     with pytest.raises(ValueError,match='time allocation and switching'):

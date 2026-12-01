@@ -6,7 +6,8 @@ import pandas as pd
 import pytest
 
 from standard_report_behavior import (
-    add_saccade_sensitivity, build_behavior_panels, condition_summary, sha256, trial_bootstrap, validate_behavior,
+    add_first_acquisition, add_saccade_sensitivity, build_behavior_panels, condition_summary,
+    sha256, trial_bootstrap, validate_behavior,
 )
 
 
@@ -64,6 +65,30 @@ def test_sensitivity_preserves_primary_and_no_events_is_missing_not_zero():
     assert not sensitivity.ciAvailable
 
 
+def test_first_acquisition_classifies_only_the_earliest_possible_entry():
+    trials = pd.DataFrame([trial(index) for index in range(1, 6)])
+    events = pd.DataFrame([
+        (1, 3, .9, "target_entry", 1, 1),
+        (2, 2, .7, "target_entry", 1, 1),
+        (1, 1, .2, "neither_entered", np.nan, np.nan),
+        (1, 2, .4, "target_entry", 2, 0),
+        (2, 1, .4, "both_entered", np.nan, np.nan),
+        (4, 2, .9, "target_entry", 1, 1),
+        (4, 1, .4, "reward_tie_or_invalid", 2, np.nan),
+        (5, 1, .4, "target_entry", 1, 1),
+    ], columns=["trialIndex", "eventNo", "stopTimeRelSec", "status", "enteredTarget", "choseCloser"])
+    actual = add_first_acquisition(trials, events)
+    assert actual.firstAcquisitionStatus.tolist() == [
+        "target_entry", "both_entered", "no_entry", "reward_tie_or_invalid", "target_entry",
+    ]
+    np.testing.assert_array_equal(actual.firstAcquiredCloser, [0, np.nan, np.nan, np.nan, 1])
+    np.testing.assert_array_equal(actual.firstAcquisitionEventNo, [2, 1, np.nan, 1, 1])
+    summary = condition_summary(actual)
+    first = summary[summary.metric == "first_acquisition"].iloc[0]
+    assert first["mean"] == .5 and first.nEligibleTrials == 2
+    assert first.numeratorCount == 1 and first.denominatorCount == 2
+
+
 def trial(index):
     return dict(trialIndex=index, sessionIndex=1, originalTrialIndex=index+3,
         background=1, visibility=.6, coherence=1, nNativeGoSamples=10,
@@ -90,8 +115,10 @@ def write_export(directory):
     pd.DataFrame([dict(trialIndex=1, step=1, nTrackingEligible=10, nTrackCloser=6),
                   dict(trialIndex=2, step=1, nTrackingEligible=0, nTrackCloser=0)]).to_csv(
                       directory/'behavior_step_metrics.csv', index=False)
-    pd.DataFrame([dict(trialIndex=1, status='target_entry', choseCloser=1, peakSpeedDegPerSec=500),
-                  dict(trialIndex=1, status='target_entry', choseCloser=0, peakSpeedDegPerSec=1200)]).to_csv(
+    pd.DataFrame([dict(trialIndex=1, eventNo=1, stopTimeRelSec=.7, enteredTarget=1,
+                       status='target_entry', choseCloser=1, peakSpeedDegPerSec=500),
+                  dict(trialIndex=1, eventNo=2, stopTimeRelSec=1.8, enteredTarget=2,
+                       status='target_entry', choseCloser=0, peakSpeedDegPerSec=1200)]).to_csv(
                       directory/'behavior_saccades.csv', index=False)
     placeholder = directory/'frozen-source.dat'
     placeholder.write_bytes(b'immutable source')
@@ -116,6 +143,9 @@ def test_validated_panels_keep_zero_eligible_conditions_visible(tmp_path):
     assert len(' '.join(result['methods_notes']).split()) < 80
     summary = json.loads((tmp_path/'report/behavior_summary.json').read_text())
     assert summary['coherenceLevels'] == [1.0]
+    assert summary['firstAcquisition'] == dict(
+        nEligibleTrials=1, nCloserFirst=1, nFartherFirst=0, nNoEntryTrials=1, nUnresolvedFirstTrials=0,
+    )
     empty = [r for r in summary['conditionEstimates'] if r['visibility'] == .8]
     assert all(r['mean'] is None and not r['ciAvailable'] for r in empty)
 

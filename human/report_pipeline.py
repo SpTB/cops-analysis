@@ -29,6 +29,7 @@ from scipy.io import loadmat
 
 ROOT = Path(__file__).resolve().parents[1]
 SEED = 20261124
+MIN_COMPLETED_MAIN_TRIALS = 6
 MODEL_PREPROCESSING = dict(timebase="step", modelType="two", useEyeTime=True,
     onlyGoState=True, mainOnly=True, includePreTrials=False, canonicalizeTargets=True,
     gazeAgg="median", interpBlinkSec=.15, lowpassHz=5, inBoundsPadPx=0,
@@ -231,7 +232,7 @@ def _no_native_gaze(trial):
         (float(eye.get("n",0))<2 or np.asarray(eye.get("v",[])).size==0 or np.asarray(eye.get("t",[])).size<2))
 
 
-def discover_sessions(participant, project_root, session_files=None):
+def discover_sessions(participant, project_root, session_files=None, *, minimum_completed_main_trials=0):
     """Identify canonical recordings by contents; preserve source-index mapping.
 
     Filename t01/t001 aliases do not create participants. Copy suffixes are
@@ -275,6 +276,14 @@ def discover_sessions(participant, project_root, session_files=None):
         if not main:
             inventory.append(dict(file=str(path),action="excluded",reason="no main-phase trials")); continue
         completed=[(i,t) for i,t in main if bool(t.get("trialCompleted",False)) and bool(t.get("trialScored",False))]
+        if len(completed) < minimum_completed_main_trials:
+            inventory.append(dict(
+                file=str(path), action="excluded",
+                reason="below minimum completed and scored main trials per recording",
+                n_completed_main_attempts=len(completed),
+                minimum_completed_main_trials=minimum_completed_main_trials,
+            ))
+            continue
         eligible=[(i,t) for i,t in completed if int(t.get("target_num",0))==2 and not _no_native_gaze(t)]
         attempt_inventory=[]
         for i,t in main:
@@ -338,7 +347,10 @@ def discover_sessions(participant, project_root, session_files=None):
         canonical=candidates[0]; canonical["duplicates"]=[dict(raw_file=row["raw_file"],raw_sha256=row["raw_sha256"],reason="all trials and scientific globals semantically identical") for row in candidates[1:]]
         sessions.append(canonical)
     sessions.sort(key=lambda row:(row["recording_time"],row["raw_file"]))
-    if not sessions: raise ValueError(f"No usable main-session MAT recordings for {participant}")
+    if not sessions:
+        requirement = (f"; each report recording requires at least {minimum_completed_main_trials} "
+                       "completed and scored main trials" if minimum_completed_main_trials else "")
+        raise ValueError(f"No usable main-session MAT recordings for {participant}{requirement}")
     ids=[row["session_id"] for row in sessions]
     for row in sessions:
         if ids.count(row["session_id"])>1:
@@ -601,7 +613,8 @@ def prepare_plan(participant,project_root=None,output_dir=None,cache_dir=None,*,
     if (output==raw_root or raw_root in output.parents or cache==raw_root or raw_root in cache.parents
             or (mirror is not None and (mirror==raw_root or raw_root in mirror.parents))):
         raise ValueError("Report and cache directories must be outside raw data")
-    sessions,inventory=discover_sessions(participant,project,session_files)
+    sessions,inventory=discover_sessions(
+        participant,project,session_files,minimum_completed_main_trials=MIN_COMPLETED_MAIN_TRIALS)
     days=sorted({s["recording_date"] for s in sessions})
     multiple_days=len(days)>1
     if session_date is not None:
@@ -809,7 +822,8 @@ def prepare_plan(participant,project_root=None,output_dir=None,cache_dir=None,*,
         analysis_date=str(analysis_date or os.environ.get("COPS_REPORT_ANALYSIS_DATE") or date.today().isoformat()),project_root=str(project),output_dir=str(output),cache_dir=str(cache),mirror_dir=str(mirror) if mirror is not None else None,
         sessions=sessions,recordings=recordings,n_sessions=1,n_recordings=len(recordings),n_contributing_recordings=len(sessions),
         session_date=selected_day,selection_summary=selection_summary,
-        main_selection_policy="QC inventories all main attempts; SM3/CCG pool only completed, scored, two-target main trials. One-target and aborted/unscored attempts remain QC-only. Recordings without eligible trials remain in recording inventory.",
+        minimum_completed_main_trials_per_recording=MIN_COMPLETED_MAIN_TRIALS,
+        main_selection_policy=f"Each recording must contain at least {MIN_COMPLETED_MAIN_TRIALS} completed and scored main trials. QC inventories all main attempts in included recordings; SM3/CCG pool only completed, scored, two-target main trials with a usable native gaze stream. One-target and aborted/unscored attempts remain QC-only.",
         day_groups=[dict(session_date=selected_day,n_recordings=len(recordings),n_contributing_recordings=len(sessions),n_main_trials=expected_trials,
             recording_ids=[s["recording_id"] for s in recordings],contributing_recording_ids=[s["recording_id"] for s in sessions])],
         grouping_policy="Same participant and same recording date are one session with independent recording/trial sequences; no transitions cross boundaries.",
@@ -1078,7 +1092,8 @@ def generate_report(participant,project_root=None,output_dir=None,*,cache_dir=No
     COPS_REPORT_CACHE_DIR (reports/participant/_scientific_cache). Missing
     scientific stages run once using MATLAB and the existing model driver;
     validated compatible stages are reused, never copied or overwritten.
-    Recordings of the same participant on the same date form one session.
+    Each recording requires at least six completed and scored main trials.
+    Included recordings of the same participant on the same date form one session.
     Different dates produce separate reports/fits; session_date='YYYY-MM-DD'
     selects a day explicitly. dry_run=True returns the plan without writes.
     A verified rendered version is reused without rerendering. Results and a

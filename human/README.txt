@@ -1,6 +1,30 @@
 Human session QC and vector CCG
 ===============================
 
+One-page display timing report
+------------------------------
+
+Run from cops-analysis after installing human/requirements-report.txt:
+
+  from human.generate_frame_report import generate_frame_report
+  pdf = generate_frame_report(
+      ["t005", "t006", "t007"], project_root="../cops-data",
+      output_dir="../cops-results/human/reports", filename="t005-t007_frame_report.pdf",
+  )
+
+Pass a single subject ID, a list of subject IDs, or explicit raw session MAT
+files via session_files=[path1, path2]. Both selectors can be used together.
+Each recording gets its own row, including multiple recordings from one subject.
+The CLI is python -m human.generate_frame_report t005 t006 t007. Use repeated
+--session-file options for explicit recordings. The default destination is
+frame_reports/frame_report.pdf under the current working directory.
+
+The report presents VBL timing and photodiode timing separately on one page.
+Optical decoding uses the saved binary patch code and native ADC signal. It
+currently expects one code bit per refresh and approximately 500 Hz ADC sampling
+as in the pilot data. Unusable timing is marked unavailable. The report can be
+generated directly from MAT files in Python.
+
 Standard participant report and notebook
 ---------------------------------------
 
@@ -14,8 +38,10 @@ Open human/generate_report.ipynb from the cops-analysis repository, or use:
   from human.report_pipeline import generate_report
   report_path = generate_report('t004')
 
-Recordings from the same participant on the same calendar date form one
-session. Different days get separate fits/reports; the return value is a PDF
+Standard reports include only recordings with at least six completed and
+scored main trials. This cutoff applies to explicit session_files as well.
+Included recordings from the same participant on the same calendar date
+form one session. Different days get separate fits/reports; the return value is a PDF
 Path for one day or {ISO_date: Path} for multiple days. Select one explicitly
 with session_date='YYYY-MM-DD'. Recording/trial boundaries, calibration epochs
 and per-trial reward locations remain distinct within a daily session.
@@ -25,8 +51,9 @@ Both flat data/human/<participant> folders and dated hierarchies such as
 are authoritative for dated hierarchies; calibration companions are resolved
 recursively outside that folder. Practice, EDF companions and logs are excluded.
 All same-day recordings contribute eligible trials to one pooled analysis.
-Aborted attempts, one-target trials and recordings with no eligible two-target
-trials are counted explicitly in the inventory; they are excluded from SM3.
+For included recordings, aborted attempts, one-target trials and recordings
+with no eligible two-target trials are counted in the inventory. They are
+excluded from SM3. Short recordings are listed in the plan's file exclusions.
 Completed native EyeLink trials with no saved gaze stream also remain in QC
 and points summaries, while the unobserved two-target trials are excluded from
 SM3/CCG. No reward threshold is used to choose the model trials. Accuracy and

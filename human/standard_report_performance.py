@@ -104,10 +104,12 @@ def points_by_condition(trials):
         key=lambda v: v.eq(-1).astype(int) if v.name == 'background' else v).reset_index(drop=True)
 
 
-def estimate_trend(trials, outcome, lag=3):
+def estimate_trend(trials, outcome, lag=3, *, include_no_background=False):
     """OLS with recording/block/condition intercepts and within-recording HAC."""
-    g = trials[trials.eligible & trials.targetNum.eq(2) & trials.background.ne(-1)
-               & np.isfinite(trials[outcome]) & np.isfinite(trials.trial10)].copy()
+    selected = trials.eligible & trials.targetNum.eq(2) & np.isfinite(trials[outcome]) & np.isfinite(trials.trial10)
+    if not include_no_background:
+        selected &= trials.background.ne(-1)
+    g = trials.loc[selected].copy()
     g = g.sort_values(['recordingIndex', 'mainTrialNumber'])
     fields = ['recordingIndex', 'jointBlock', 'background', 'visibility', 'coherence']
     levels = g[fields].astype(str).agg('|'.join, axis=1)
@@ -139,6 +141,19 @@ def estimate_trend(trials, outcome, lag=3):
         pValue=float(2*student_t.sf(abs(slope/se), n-k)) if se > 0 else None,
         hacLags=lag, mean=float(y.mean()))
     return result, dict(trials=g, x=x, beta=beta, covariance=covariance, residual=residual)
+
+
+def adjusted_trend_line(result, model):
+    """Vary trial number at the condition mix of the analyzed trials."""
+    g = model['trials']
+    center = float(np.mean(g.mainTrialNumber - 10 * g.trial10))
+    trial_number = np.linspace(g.mainTrialNumber.min(), g.mainTrialNumber.max(), 150)
+    design = np.tile(model['x'].mean(axis=0), (len(trial_number), 1))
+    design[:, 1] = (trial_number - center) / 10
+    prediction = design @ model['beta']
+    se = np.sqrt(np.maximum(0, np.einsum('ij,jk,ik->i', design, model['covariance'], design)))
+    half_width = student_t.ppf(.975, result['degreesOfFreedom']) * se
+    return trial_number, prediction, prediction - half_width, prediction + half_width
 
 
 def _style(ax):
@@ -188,15 +203,9 @@ def _trend_figure(fits, path):
             take = g.recordingIndex.eq(recording)
             ax.scatter(g.loc[take,'mainTrialNumber'], adjusted[take], s=16, alpha=.6,
                 color=color, marker=['o','s','^','D'][index%4], label=f'R{recording}')
-        # Average nuisance design over the analyzed trials, then vary time.
-        center = float(np.mean(g.mainTrialNumber-10*g.trial10))
-        xx = np.linspace(g.mainTrialNumber.min(),g.mainTrialNumber.max(),150)
-        x = np.tile(model['x'].mean(axis=0),(len(xx),1)); x[:,1]=(xx-center)/10
-        prediction = x @ model['beta']
-        se = np.sqrt(np.maximum(0,np.einsum('ij,jk,ik->i',x,model['covariance'],x)))
-        crit = student_t.ppf(.975,result['degreesOfFreedom'])
+        xx, prediction, lower, upper = adjusted_trend_line(result, model)
         ax.plot(xx,prediction,color=color,lw=1.8)
-        ax.fill_between(xx,prediction-crit*se,prediction+crit*se,color=color,alpha=.15,lw=0)
+        ax.fill_between(xx,lower,upper,color=color,alpha=.15,lw=0)
         ax.set_xlabel('Main-trial number within recording'); ax.set_ylabel(ylabel)
         if g.recordingIndex.nunique()>1:
             ax.legend(frameon=False,fontsize=7)
