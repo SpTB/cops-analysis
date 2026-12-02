@@ -28,8 +28,12 @@ generated directly from MAT files in Python.
 Standard participant report and notebook
 ---------------------------------------
 
-New Windows PC: follow human/setup_new_pc.pdf (editable instructions in
-human/SETUP_NEW_PC.txt). Install the report-specific Python dependencies with:
+Windows setup is in human/setup_new_pc.pdf (editable source
+human/SETUP_NEW_PC.txt). For macOS and Linux, see human/setup_mac_linux.pdf
+(editable source human/SETUP_MAC_LINUX.txt). To regenerate the macOS and Linux
+guide, run python tools/build_human_setup_pdf.py --platform mac-linux.
+
+Install the report-specific Python dependencies with:
 
   python -m pip install -r human/requirements-report.txt
 

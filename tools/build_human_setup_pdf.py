@@ -1,4 +1,4 @@
-"""Render the checked-in human Windows setup instructions with ReportLab."""
+"""Render the checked-in human report setup guides with ReportLab."""
 from pathlib import Path
 from xml.sax.saxutils import escape
 import argparse
@@ -9,8 +9,21 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Preformatted, PageBreak
 
 
-def build(source, output):
+GUIDES = {
+    'windows': dict(source='SETUP_NEW_PC.txt', output='setup_new_pc.pdf',
+                    heading='Human reports on a new PC',
+                    title='CoPs human report setup on a new Windows PC',
+                    footer='CoPs human reports | Windows setup | 2026-12-01'),
+    'mac-linux': dict(source='SETUP_MAC_LINUX.txt', output='setup_mac_linux.pdf',
+                      heading='Human reports on macOS and Linux',
+                      title='CoPs human report setup on macOS and Linux',
+                      footer='CoPs human reports | macOS and Linux setup | 2026-12-02'),
+}
+
+
+def build(source, output, *, platform='windows'):
     source,output=Path(source),Path(output)
+    guide=GUIDES[platform]
     navy=colors.HexColor('#17354b');teal=colors.HexColor('#0e7278')
     muted=colors.HexColor('#526571');line=colors.HexColor('#d6e1e5')
     styles={
@@ -26,7 +39,7 @@ def build(source, output):
         if number:story.append(PageBreak())
         lines=page.strip().splitlines()
         if number==0:
-            story.extend([Paragraph('Human reports on a new PC',styles['title']),Paragraph(escape(lines[1]),styles['subtitle'])])
+            story.extend([Paragraph(guide['heading'],styles['title']),Paragraph(escape(lines[1]),styles['subtitle'])])
             lines=lines[2:]
         paragraph=[];code=[]
         def flush():
@@ -60,11 +73,11 @@ def build(source, output):
         canvas.saveState();w,_=A4
         canvas.setStrokeColor(line);canvas.line(44,39,w-44,39)
         canvas.setFont('Helvetica',8);canvas.setFillColor(muted)
-        canvas.drawString(44,26,'CoPs human reports | Windows setup | 2026-12-01')
+        canvas.drawString(44,26,guide['footer'])
         canvas.drawRightString(w-44,26,str(doc.page));canvas.restoreState()
     output.parent.mkdir(parents=True,exist_ok=True)
     doc=SimpleDocTemplate(str(output),pagesize=A4,leftMargin=44,rightMargin=44,topMargin=35,bottomMargin=52,
-        title='CoPs human report setup on a new Windows PC',author='CoPs analysis')
+        title=guide['title'],author='CoPs analysis')
     doc.build(story,onFirstPage=footer,onLaterPages=footer)
     return output
 
@@ -72,6 +85,11 @@ def build(source, output):
 if __name__=='__main__':
     root=Path(__file__).resolve().parents[1]
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--source',type=Path,default=root/'human/SETUP_NEW_PC.txt')
-    parser.add_argument('--output',type=Path,default=root/'human/setup_new_pc.pdf')
-    args=parser.parse_args();print(build(args.source,args.output))
+    parser.add_argument('--platform', choices=tuple(GUIDES), default='windows')
+    parser.add_argument('--source', type=Path)
+    parser.add_argument('--output', type=Path)
+    args=parser.parse_args()
+    guide=GUIDES[args.platform]
+    source=args.source or root/'human'/guide['source']
+    output=args.output or root/'human'/guide['output']
+    print(build(source, output, platform=args.platform))

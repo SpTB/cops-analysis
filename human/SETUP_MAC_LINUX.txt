@@ -1,0 +1,208 @@
+HUMAN REPORTS ON MACOS AND LINUX
+Setup guide | 2 December 2026 | Python 3.11 / MATLAB + Signal Processing Toolbox
+
+1. Install Git, Git LFS and Python 3.11
+This guide uses a native Apple silicon Mac (arm64) or x86-64 Linux with
+glibc 2.28 or newer for the pinned wheels. Choose an OS supported by your
+MATLAB release. Python packages are pinned in human/requirements-report.txt.
+
+On Apple silicon, install Homebrew for your macOS version and use a native
+Terminal session. Confirm uname -m prints arm64. These commands use the
+Homebrew Python 3.11 executable explicitly.
+
+  brew install git git-lfs python@3.11
+  PYTHON311="$(brew --prefix python@3.11)/bin/python3.11"
+  "$PYTHON311" --version
+
+https://docs.brew.sh/Installation
+
+On Linux, install Git and Git LFS through your distro. On Debian 12,
+the distro also provides Python 3.11 and its venv module.
+
+  sudo apt update
+  sudo apt install git git-lfs python3.11 python3.11-venv
+  PYTHON311="$(command -v python3.11)"
+  "$PYTHON311" --version
+
+On Ubuntu, use sudo apt install git git-lfs. If your distro lacks
+Python 3.11, follow the official uv installation instructions to
+get a per-user Python 3.11 while keeping the system Python.
+
+  uv python install 3.11
+  PYTHON311="$(uv python find 3.11)"
+  "$PYTHON311" --version
+
+https://docs.astral.sh/uv/getting-started/installation/
+
+2. Install licensed MATLAB and Signal Processing Toolbox
+Select Signal Processing Toolbox in the MathWorks installer. On Apple
+silicon, use native MATLAB R2023b or newer and follow the Java runtime
+instructions for that release. On Linux, use a supported x86-64 release
+compatible with your distribution. The report runs on the CPU.
+
+https://www.mathworks.com/help/install/ug/install-products-with-internet-connection.html
+https://www.mathworks.com/support/requirements/apple-silicon.html
+https://www.mathworks.com/support/requirements/matlab-linux.html
+https://pypi.org/project/h5py/3.16.0/#files
+
+Intel Mac compatibility. The pinned Numba release provides macOS wheels
+for Apple silicon. For the pinned setup, use an Apple silicon Mac or a
+supported x86-64 Linux host.
+
+https://pypi.org/project/numba/0.66.0/#files
+
+===PAGE===
+3. Clone the repositories and download the recordings
+Run the remaining commands in bash or zsh. The example puts both
+repositories in ~/CoPs. Sign in with access to both GitHub repositories.
+
+  mkdir -p "$HOME/CoPs"
+  cd "$HOME/CoPs"
+  git lfs install
+  git clone https://github.com/SpTB/cops-analysis.git
+  git clone https://github.com/SpTB/cops-data.git
+  git -C cops-data lfs pull
+  git -C cops-data lfs fsck --objects
+
+Git LFS checks the downloaded object hashes. The default verify_data.py
+manifest predates the t008/t009 ZIPs and the second long t007 recording.
+
+4. Create a fresh environment and check MATLAB
+Keep using the shell where you set PYTHON311 in step 1. If Python 3.11 is
+already on PATH, set PYTHON311="$(command -v python3.11)".
+
+  cd "$HOME/CoPs/cops-analysis"
+  "$PYTHON311" -m venv .venv
+  .venv/bin/python -m pip install --upgrade pip
+  .venv/bin/python -m pip install -r human/requirements-report.txt
+  .venv/bin/python -m pip check
+  .venv/bin/python -c "import human.report_pipeline; print('Ready')"
+
+Set MATLAB to the launcher you installed. The paths use R2025b as an
+example. On macOS, use the path inside the MATLAB app bundle.
+
+  export MATLAB="/Applications/MATLAB_R2025b.app/bin/matlab"
+
+On Linux, use the launcher inside the MATLAB installation directory.
+
+  export MATLAB="/usr/local/MATLAB/R2025b/bin/matlab"
+
+If matlab is already on PATH, export MATLAB="$(command -v matlab)".
+Then check startup, Java, toolbox installation and licensing.
+
+  checks="assert(usejava('jvm')); assert(~isempty(ver('signal')))"
+  "$MATLAB" -batch "disp(version); $checks; assert(license('test','Signal_Toolbox'))"
+
+5. Generate a standard report
+Run this from ~/CoPs/cops-analysis. Start with --dry-run to check the
+recording selection and planned stages, then remove it to build the PDF.
+
+  .venv/bin/python -m human.report_pipeline t006 \
+    --project-root ../cops-data \
+    --output-dir ../cops-results/human/reports \
+    --python-executable "$PWD/.venv/bin/python" \
+    --matlab-executable "$MATLAB" --no-mirror --dry-run
+
+The report is saved as ~/CoPs/cops-results/human/reports/t006_report.pdf
+with versioned artifacts and a scientific cache under the t006 folder.
+Fresh runs perform MATLAB exports, SM3 fits and PDF rendering.
+
+===PAGE===
+6. Prepare t008 and t009 from ZIP archives
+These participants are stored as ZIPs in the data checkout. Extract each
+full archive into its participant folder in a separate data root.
+This preserves the dated folder, experimental MATs and calibration files.
+
+  cd "$HOME/CoPs/cops-analysis"
+  archives="../cops-data/data/human"
+  extra="../cops-extra/data/human"
+  mkdir -p "$extra/t008" "$extra/t009"
+  .venv/bin/python -m zipfile -e \
+    "$archives/T008_2026.12.01-20261201T180545Z-1-001.zip" "$extra/t008"
+  .venv/bin/python -m zipfile -e \
+    "$archives/T009_2026.12.01-20261201T193017Z-1-001.zip" "$extra/t009"
+
+Use the report command in step 5 with t008 or t009 and
+--project-root ../cops-extra. The standard report includes recordings
+with at least six completed and scored main trials.
+
+7. Generate separate reports for the two t007 recordings
+The 17:23 recording used a 1.614 degree target radius and the 18:12
+recording used a 2 degree radius. The Python API can select one raw
+recording per call. Each output folder gets its own t007_report.pdf.
+
+Run the following Python after the setup cell in the report notebook.
+To use a script, save it in cops-analysis and run it with .venv/bin/python.
+Export MATLAB first as shown in step 4.
+
+  from pathlib import Path
+  import os
+  import sys
+  from human.report_pipeline import generate_report
+
+  root = Path.home() / "CoPs"
+  project = root / "cops-data"
+  raw = project / "data/human/t007/T007_2026.11.30/experimental"
+  reports = root / "cops-results/human/reports"
+
+  for time, label in (("17.23", "t007_1723"), ("18.12", "t007_1812")):
+      recording, = raw.glob(f"t007_{time}.*.mat")
+      report = generate_report(
+          "t007", project_root=project, session_files=[recording],
+          output_dir=reports / label, mirror_dir=False,
+          python_executable=sys.executable, matlab_executable=os.environ["MATLAB"],
+      )
+      print(report)
+
+===PAGE===
+8. Optional notebook interface
+Start JupyterLab from the analysis checkout with the MATLAB environment
+variable already set in your shell.
+
+  cd "$HOME/CoPs/cops-analysis"
+  .venv/bin/python -m ipykernel install --user \
+    --name cops-report --display-name "CoPs report (.venv)"
+  .venv/bin/python -m jupyterlab
+
+Open human/generate_report.ipynb, select the CoPs report (.venv) kernel
+and run the first setup cell. Then use explicit paths as below. Change
+cops-data to cops-extra for extracted ZIPs.
+
+  root = Path.home() / "CoPs"
+  options = dict(
+      project_root=root / "cops-data",
+      output_dir=root / "cops-results/human/reports",
+      mirror_dir=False, python_executable=sys.executable,
+      matlab_executable=os.environ["MATLAB"],
+  )
+  plan = generate_report("t006", dry_run=True, **options)
+  report = generate_report("t006", **options)
+
+9. Update and troubleshoot
+Run this from ~/CoPs to update existing checkouts. Reinstall from the
+requirements file after changes to the Python dependencies.
+
+  cd "$HOME/CoPs"
+  git -C cops-analysis pull --ff-only
+  git -C cops-data pull --ff-only
+  git -C cops-data lfs pull
+  git -C cops-data lfs fsck --objects
+  cd cops-analysis
+  .venv/bin/python -m pip install -r human/requirements-report.txt
+
+- For import or package errors, check the Python version and architecture
+  in .venv. On an Apple silicon Mac the interpreter should report arm64.
+  Choose your report interpreter explicitly when running the CLI.
+- For MATLAB errors, rerun the batch checks in step 4 and read the
+  stage log under the participant's _scientific_cache/logs directory.
+- Keep the entire _scientific_cache tree together when moving it between
+  compatible environments. Select it with --cache-dir and preview reuse
+  with --dry-run. Use a fresh cache when moving from Windows to Unix
+  because some frozen provenance paths use Windows path syntax.
+- Recreate the .venv on each machine. A fresh report may take several
+  minutes for compilation and model fitting.
+
+The macOS and Linux commands are based on the current repository,
+package availability and vendor instructions. End-to-end report runs
+were verified on Windows. Steps 4 and 5 provide local setup checks for
+your macOS or Linux installation.
